@@ -1,9 +1,14 @@
 import { useState } from "react";
-import { humanize } from "../../shared/ui";
+import { Card, humanize } from "../../shared/ui";
+import "./ingestion.css";
 
 const SHEETS = ["projects", "payments", "progress", "documents"];
 const CATS = [
-  ["new", "New"], ["updated", "Updated"], ["unchanged", "Unchanged"], ["conflicting", "Conflicting"], ["removed", "Potentially removed"],
+  ["new", "New", "Will be added"],
+  ["updated", "Updated", "Existing records with changed values"],
+  ["unchanged", "Unchanged", "Identical to the register"],
+  ["conflicting", "Conflicting", "Never applied; needs manual review"],
+  ["removed", "Potentially removed", "In the register but absent from this file"],
 ];
 
 function Entries({ cat, items }) {
@@ -31,6 +36,7 @@ export function DiffCounts({ counts }) {
   return (
     <div className="table-wrap">
       <table className="table compact" data-testid="diff-counts-table">
+        <caption className="sr-only">Change counts per sheet</caption>
         <thead><tr><th>Sheet</th>{CATS.map(([k, l]) => <th key={k} className="right">{l}</th>)}</tr></thead>
         <tbody>
           {SHEETS.map((s) => (
@@ -53,18 +59,18 @@ export default function DiffPanel({ batch, options, setOptions, confirmed }) {
   const updates = total("updated");
   const removed = total("removed");
   return (
-    <section className="section" data-testid="diff-panel">
-      <h3 className="section-title">Changes compared with existing records</h3>
-      <DiffCounts counts={counts} />
-      <div className="seg diff-tabs">
-        {CATS.map(([k, l]) => (
-          <button key={k} className={`seg-btn${open === k ? " on" : ""}`} onClick={() => setOpen(open === k ? null : k)} data-testid={`diff-tab-${k}`}>
-            {l} <span className="num">{total(k)}</span>
+    <Card title="Changes compared with existing records" subtitle="Select a category to see the individual records." testId="diff-panel">
+      <div className="diff-cats" role="group" aria-label="Change categories">
+        {CATS.map(([k, l, hint]) => (
+          <button key={k} type="button" aria-pressed={open === k} className={`diff-cat${open === k ? " on" : ""}`} onClick={() => setOpen(open === k ? null : k)} data-testid={`diff-tab-${k}`}>
+            <span className={`n num diff-${k}`}>{total(k)}</span>
+            <span className="l"><strong>{l}</strong><br />{hint}</span>
           </button>
         ))}
       </div>
+      <DiffCounts counts={counts} />
       {open && batch.diff && (
-        <div className="diff-detail" data-testid="diff-detail">
+        <div className="diff-detail" data-testid="diff-detail" aria-live="polite">
           {SHEETS.map((s) => (batch.diff[s]?.[open]?.length ? (
             <div key={s}><p className="kicker">{humanize(s)}</p><Entries cat={open} items={batch.diff[s][open]} /></div>
           ) : null))}
@@ -72,21 +78,22 @@ export default function DiffPanel({ batch, options, setOptions, confirmed }) {
       )}
       {!confirmed && (updates > 0 || removed > 0) && (
         <div className="diff-options" data-testid="diff-options">
+          <p className="small"><strong>Choose what to apply.</strong> New records are always included. These options are off by default.</p>
           {updates > 0 && (
-            <label className="check">
+            <label className="diff-opt">
               <input type="checkbox" checked={options.apply_updates} onChange={(e) => setOptions({ ...options, apply_updates: e.target.checked })} data-testid="apply-updates-checkbox" />
-              Apply {updates} update{updates > 1 ? "s" : ""} to existing records. Previous values are kept as a version and each change is audited.
+              <span>Apply {updates} update{updates > 1 ? "s" : ""} to existing records. Previous values are kept as a version and each change is audited.</span>
             </label>
           )}
           {removed > 0 && (
-            <label className="check warn">
+            <label className="diff-opt warn">
               <input type="checkbox" checked={options.withdraw_missing} onChange={(e) => setOptions({ ...options, withdraw_missing: e.target.checked })} data-testid="withdraw-missing-checkbox" />
-              Mark {removed} record{removed > 1 ? "s" : ""} missing from this workbook as withdrawn. Nothing is deleted; history is kept.
+              <span>Mark {removed} record{removed > 1 ? "s" : ""} missing from this workbook as withdrawn. Nothing is deleted; history is kept. Please verify the workbook is complete first.</span>
             </label>
           )}
           <p className="muted small">Conflicting rows are never applied. Unticked options leave existing records unchanged.</p>
         </div>
       )}
-    </section>
+    </Card>
   );
 }

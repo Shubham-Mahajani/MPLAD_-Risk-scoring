@@ -1,27 +1,35 @@
+import { lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Show, SignIn, SignUp } from "@clerk/react";
 import ClerkAuthProvider from "./components/auth/ClerkAuthProvider";
 import Layout from "./app/Layout";
 import { MeProvider, useMe } from "./app/MeContext";
 import { AccountProblem, AwaitingAccess, SignedOutHome } from "./app/Gates";
-import { Spinner } from "./shared/ui";
-import ProjectsPage from "./features/projects/ProjectsPage";
-import ProjectDetailPage from "./features/projects/ProjectDetailPage";
-import IngestionPage from "./features/ingestion/IngestionPage";
-import AuditPage from "./features/audit/AuditPage";
-import AdminUsersPage from "./features/admin/AdminUsersPage";
-import RiskQueuePage from "./features/risk/RiskQueuePage";
-import DashboardPage from "./features/dashboard/DashboardPage";
-import InvestigationsPage from "./features/investigations/InvestigationsPage";
-import InvestigationDetailPage from "./features/investigations/InvestigationDetailPage";
-import EvidencePage from "./features/evidence/EvidencePage";
+import { SyntheticBanner } from "./app/Layout";
+import { BrandMark, SkylineFooter, Spinner, ToastProvider } from "./shared/ui";
+
+// Route-level code splitting: each page loads on first visit (Layout/gates stay eager).
+const ProjectsPage = lazy(() => import("./features/projects/ProjectsPage"));
+const ProjectDetailPage = lazy(() => import("./features/projects/ProjectDetailPage"));
+const IngestionPage = lazy(() => import("./features/ingestion/IngestionPage"));
+const AuditPage = lazy(() => import("./features/audit/AuditPage"));
+const AdminUsersPage = lazy(() => import("./features/admin/AdminUsersPage"));
+const RiskQueuePage = lazy(() => import("./features/risk/RiskQueuePage"));
+const DashboardPage = lazy(() => import("./features/dashboard/DashboardPage"));
+const InvestigationsPage = lazy(() => import("./features/investigations/InvestigationsPage"));
+const InvestigationDetailPage = lazy(() => import("./features/investigations/InvestigationDetailPage"));
+const EvidencePage = lazy(() => import("./features/evidence/EvidencePage"));
+
+// Dev-only UI preview (REACT_APP_UI_PREVIEW=true): no Clerk, mock API, role switcher. Dead code in normal builds.
+const PREVIEW = process.env.REACT_APP_UI_PREVIEW === "true";
+const PreviewShell = PREVIEW ? require("./preview/PreviewShell").default : null;
 
 function Workspace() {
   const { me, error, loading } = useMe();
-  if (loading) return <div className="center-card"><Spinner label="Loading your access" /></div>;
+  if (loading) return <div className="landing"><SyntheticBanner /><div className="gate-wrap"><div className="center-card"><Spinner label="Loading your access" /></div></div></div>;
   if (error) return <AccountProblem error={error} />;
   if (me.access_pending) return <AwaitingAccess me={me} />;
-  const home = me.permissions.includes("project.view") ? "/projects" : "/audit";
+  const home = me.permissions.includes("dashboard.view") ? "/dashboard" : me.permissions.includes("project.view") ? "/projects" : "/audit";
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -44,12 +52,35 @@ function Workspace() {
 }
 
 function AuthPage({ children }) {
-  return <div className="auth-page">{children}</div>;
+  return (
+    <div className="auth-page">
+      <SyntheticBanner />
+      <div className="auth-main">
+        <div className="auth-brand">
+          <BrandMark size={44} />
+          <div>
+            <div className="brand-name">MPLADS Risk Intelligence</div>
+            <div className="brand-sub">Audit-triage workspace</div>
+          </div>
+        </div>
+        {children}
+      </div>
+      <SkylineFooter />
+    </div>
+  );
 }
 
 export default function App() {
+  if (PREVIEW) {
+    return (
+      <BrowserRouter>
+        <ToastProvider><PreviewShell><Workspace /></PreviewShell></ToastProvider>
+      </BrowserRouter>
+    );
+  }
   return (
     <BrowserRouter>
+      <ToastProvider>
       <ClerkAuthProvider>
         <Routes>
           <Route path="/sign-in/*" element={<AuthPage><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></AuthPage>} />
@@ -65,6 +96,7 @@ export default function App() {
           />
         </Routes>
       </ClerkAuthProvider>
+      </ToastProvider>
     </BrowserRouter>
   );
 }

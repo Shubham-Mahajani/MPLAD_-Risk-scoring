@@ -35,7 +35,7 @@ def me(u: User) -> dict:
 
 
 def list_users(db: Session) -> list[dict]:
-    return [user_dict(u) for u in db.scalars(select(User).where(IN_ENV).order_by(User.created_at)).all()]
+    return [user_dict(u) for u in db.scalars(select(User).where(IN_ENV).order_by(User.created_at).limit(500)).all()]
 
 
 def _active_admin_count(db: Session) -> int:
