@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Download, ShieldCheck, Upload } from "lucide-react";
 import { errorMessage, useApi } from "../../shared/api";
+import { invalidate, useFetch } from "../../shared/hooks";
 import { ErrorNote, Spinner, Tag, formatDateTime } from "../../shared/ui";
 import { useCan } from "../../app/MeContext";
 import "./evidence.css";
@@ -90,21 +91,21 @@ function EvidenceRow({ e, onVerify, onDownload, canVerify, busy }) {
 export default function EvidencePanel({ projectId, investigationId, onChange }) {
   const api = useApi();
   const can = useCan();
-  const [items, setItems] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
   const [result, setResult] = useState(null);
 
-  const load = useCallback(() => {
-    const params = { page_size: 100 };
-    if (projectId) params.project_id = projectId;
-    else if (investigationId) params.investigation_id = investigationId;
-    api.get("/evidence", { params }).then((r) => {
-      const rows = r.data.data.filter((e) => !investigationId || !e.investigation_id || e.investigation_id === investigationId);
-      setItems(rows);
-    }).catch((e) => setError(errorMessage(e)));
-  }, [api, projectId, investigationId]);
-  useEffect(load, [load]);
+  // Through the shared SWR cache: deduped, no double request, and mutations refresh via invalidate("/evidence").
+  const params = { page_size: 100 };
+  if (projectId) params.project_id = projectId;
+  else if (investigationId) params.investigation_id = investigationId;
+  const res = useFetch("/evidence", params);
+  const items = useMemo(
+    () => (res.data ? res.data.filter((e) => !investigationId || !e.investigation_id || e.investigation_id === investigationId) : null),
+    [res.data, investigationId]
+  );
+  useEffect(() => { if (res.error) setError(res.error); }, [res.error]);
+  const load = () => invalidate("/evidence");
 
   const verify = async (e) => {
     setBusy(e.id);
@@ -124,7 +125,7 @@ export default function EvidencePanel({ projectId, investigationId, onChange }) 
           <div className="small">{result.note}</div>
         </div>
       )}
-      {!items ? <Spinner /> : items.length === 0 ? <p className="muted small" data-testid="evidence-empty">No evidence recorded yet.</p> : (
+      {!items ? (error ? null : <Spinner />) : items.length === 0 ? <p className="muted small" data-testid="evidence-empty">No evidence recorded yet.</p> : (
         <div className="table-wrap"><table className="table compact" data-testid="evidence-table">
           <thead><tr><th>Document</th><th>Status</th><th>SHA-256</th><th>Integrity</th><th /></tr></thead>
           <tbody>{items.map((e) => <EvidenceRow key={e.id} e={e} onVerify={verify} onDownload={download} canVerify={can("evidence.verify") && e.has_file} busy={busy} />)}</tbody>

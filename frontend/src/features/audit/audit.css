@@ -22,3 +22,26 @@
 
 /* fit 1280-1366 without horizontal scroll */
 [data-testid="audit-page"] .table th, [data-testid="audit-page"] .table td { padding-left: 8px; padding-right: 8px; }
+
+/* round2: fit 1024 (agency view) without horizontal scroll */
+@media (min-width: 769px) and (max-width: 1100px) {
+  [data-testid="audit-table-wrap"] td:nth-child(3) { min-width: 0; }
+  [data-testid="audit-table-wrap"] td:nth-child(5) { min-width: 0; }
+  [data-testid="audit-table-wrap"] td:nth-child(7) { min-width: 0; }
+  [data-testid="audit-table-wrap"] .audit-action-raw { white-space: normal; overflow-wrap: anywhere; }
+  [data-testid="audit-page"] .table td.hash { white-space: normal; overflow-wrap: anywhere; }
+}
+@media (min-width: 769px) and (max-width: 1100px) {
+  [data-testid="audit-table-wrap"] td:nth-child(3), [data-testid="audit-table-wrap"] td:nth-child(4), [data-testid="audit-table-wrap"] td:nth-child(5), [data-testid="audit-table-wrap"] td:nth-child(6), [data-testid="audit-table-wrap"] td:nth-child(7) { min-width: 0 !important; }
+  [data-testid="audit-table-wrap"] td:nth-child(7), [data-testid="audit-table-wrap"] td.hash { white-space: normal !important; overflow-wrap: anywhere !important; }
+  [data-testid="audit-table-wrap"] td:nth-child(3) { min-width: 90px !important; }
+}
+@media (min-width: 769px) and (max-width: 1100px) {
+  [data-testid="audit-table-wrap"] th:nth-child(n+3) { min-width: 0 !important; white-space: normal !important; }
+  [data-testid="audit-table-wrap"] th:nth-child(3), [data-testid="audit-table-wrap"] td:nth-child(3) { min-width: 90px !important; }
+}
+@media (min-width: 769px) and (max-width: 1100px) {
+  [data-testid="audit-table-wrap"] th:nth-child(7), [data-testid="audit-table-wrap"] td:nth-child(7) { min-width: 100px !important; }
+  [data-testid="audit-table-wrap"] th:nth-child(4), [data-testid="audit-table-wrap"] td:nth-child(4) { min-width: 0 !important; overflow-wrap: anywhere; }
+  [data-testid="audit-table-wrap"] th:nth-child(5), [data-testid="audit-table-wrap"] td:nth-child(5) { overflow-wrap: anywhere; }
+}

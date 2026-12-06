@@ -109,3 +109,10 @@
 .map-tile, .map-tile * { line-height: 1.45; }
 .map-tile .map-tile-name { line-height: 1.3; }
 .map-lead { line-height: 1.5; padding-block: .35rem; border-radius: 14px; }
+
+/* round2: Low/Med/High/Crit mix column must not squeeze */
+.map-table-wrap td:nth-child(5), .map-table-wrap th:nth-child(5) { min-width: 9rem; }
+.map-table-wrap td:nth-child(5) { white-space: nowrap; }
+.map-table-wrap tbody th .map-linkbtn { min-height: 32px; }
+@media (min-width: 1101px) { .map-table-wrap td:nth-child(5), .map-table-wrap th:nth-child(5) { min-width: 8rem; } .map-table-wrap td:nth-child(5) { font-size: 12px; } }
+@media (min-width: 1101px) { .map-table-wrap td:nth-child(5), .map-table-wrap th:nth-child(5) { min-width: 7rem; } }

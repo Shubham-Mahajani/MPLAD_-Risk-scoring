@@ -36,6 +36,6 @@
   .proj-lifecycle .stepper { overflow-x: visible; }
 }
 .proj-tabpanel .facts { display: flex; flex-wrap: wrap; }
-.proj-tabpanel .facts > .fact { flex: 1 1 15rem; min-width: 0; }
+.proj-tabpanel .facts > .fact { flex: 1 1 17rem; min-width: 0; }
 .proj-tabpanel .facts .fact dd { overflow-wrap: break-word; }
 .proj-tabpanel .facts .fact dd .hash { overflow-wrap: anywhere; word-break: break-all; }

@@ -14,8 +14,8 @@ import LifecyclePanel from "./LifecyclePanel";
 import PaymentForm from "./PaymentForm";
 import ProgressForm from "./ProgressForm";
 import RiskPanel from "../risk/RiskPanel";
-import CreateInvestigationButton from "../investigations/CreateInvestigationButton";
 import EvidencePanel from "../evidence/EvidencePanel";
+import CreateInvestigationButton from "../investigations/CreateInvestigationButton";
 import { rememberProject } from "../home/recent";
 import "./projects.css";
 
@@ -218,7 +218,7 @@ function ProjectDetail({ projectId }) {
                 </Card>
               )}
             </div>
-            <div className="proj-tabpanel" style={{ marginTop: 0 }}>
+            <div className="proj-tabpanel proj-rail" style={{ marginTop: 0 }}>
               <Card title={t("projAtAGlance")} testId="project-glance">
                 <dl className="facts">
                   <Fact label={t("projColStatus")}><StatusPill status={p.project_status}>{labelProjectStatus(p.project_status, lang)}</StatusPill></Fact>

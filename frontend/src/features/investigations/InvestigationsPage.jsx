@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { errorMessage, useApi } from "../../shared/api";
+import { invalidate, useFetch } from "../../shared/hooks";
 import { Empty, ErrorNote, PageHeader, Pager, Spinner, Tag, formatDateTime, humanize, Select } from "../../shared/ui";
 import { useCan } from "../../app/MeContext";
 import { useLang } from "../../app/lang";
@@ -40,23 +40,18 @@ function Row({ i, t }) {
 }
 
 export default function InvestigationsPage() {
-  const api = useApi();
   const can = useCan();
   const { t } = useLang();
   const [filters, setFilters] = useState({ investigation_status: "", project_id: "", page: 1 });
-  const [state, setState] = useState({ items: null, meta: null, error: null });
 
   const allowed = can("investigation.view");
-  const load = useCallback(() => {
-    if (!allowed) return;
-    const params = { page: filters.page, page_size: 20 };
-    if (filters.investigation_status) params.investigation_status = filters.investigation_status;
-    if (filters.project_id.trim()) params.project_id = filters.project_id.trim();
-    api.get("/investigations", { params })
-      .then((r) => setState({ items: r.data.data, meta: r.data.meta, error: null }))
-      .catch((e) => setState({ items: [], meta: null, error: errorMessage(e) }));
-  }, [api, filters, allowed]);
-  useEffect(load, [load]);
+  const params = { page: filters.page, page_size: 20 };
+  if (filters.investigation_status) params.investigation_status = filters.investigation_status;
+  if (filters.project_id.trim()) params.project_id = filters.project_id.trim();
+  // Shared SWR cache: deduped (no StrictMode/double fetch), instant on revisit, refreshed after create.
+  const res = useFetch("/investigations", params, { enabled: allowed });
+  const state = { items: res.error ? [] : res.data, meta: res.meta, error: res.error ? res.error : null };
+  const load = () => invalidate("/investigations");
 
   if (!allowed) return <div className="page"><Empty title={t("invNotPermittedTitle")} testId="investigations-not-permitted">{t("invNotPermittedBody")}</Empty></div>;
   return (

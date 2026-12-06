@@ -1,18 +1,16 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { NoAccess, PageHeader, Select } from "../../shared/ui";
-import { useApi } from "../../shared/api";
+import { useFetch } from "../../shared/hooks";
 import { useLang } from "../../app/lang";
 import { useCan } from "../../app/MeContext";
 import EvidencePanel from "./EvidencePanel";
 import "./evidence.css";
 
 export default function EvidencePage() {
-  const api = useApi();
   const { t } = useLang();
   const can = useCan();
-  const [projects, setProjects] = useState([]);
   const [projectId, setProjectId] = useState("");
-  useEffect(() => { api.get("/projects", { params: { page_size: 100 } }).then((r) => setProjects(r.data.data)).catch(() => setProjects([])); }, [api]);
+  const projects = useFetch("/projects", { page_size: 100 }).data || []; // shared SWR cache (no raw effect fetch)
   if (!can("evidence.view")) return <div className="page" data-testid="evidence-page"><NoAccess testId="evidence-not-permitted" /></div>;
   return (
     <div className="page" data-testid="evidence-page">
