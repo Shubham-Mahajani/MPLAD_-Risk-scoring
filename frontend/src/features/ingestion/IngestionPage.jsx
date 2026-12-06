@@ -4,6 +4,7 @@ import { CheckCircle2, Download, Upload } from "lucide-react";
 import { errorMessage, useApi } from "../../shared/api";
 import { Empty, ErrorNote, PageHeader, Spinner, Tag, formatDateTime, humanize } from "../../shared/ui";
 import IssuesTable from "./IssuesTable";
+import { useCan } from "../../app/MeContext";
 
 function UploadBox({ onUploaded }) {
   const api = useApi();
@@ -131,7 +132,9 @@ function History({ refreshKey }) {
   const api = useApi();
   const navigate = useNavigate();
   const [rows, setRows] = useState(null);
-  useEffect(() => { api.get("/ingestion", { params: { page_size: 10 } }).then((r) => setRows(r.data.data)).catch(() => setRows([])); }, [api, refreshKey]);
+  const [error, setError] = useState(null);
+  useEffect(() => { api.get("/ingestion", { params: { page_size: 10 } }).then((r) => setRows(r.data.data)).catch((e) => setError(errorMessage(e))); }, [api, refreshKey]);
+  if (error) return <ErrorNote error={error} testId="history-error" />;
   if (!rows) return <Spinner />;
   if (!rows.length) return <Empty title="No uploads yet" testId="history-empty">Your previews and imports will be listed here.</Empty>;
   return (
@@ -153,6 +156,19 @@ function History({ refreshKey }) {
 }
 
 export default function IngestionPage() {
+  const can = useCan();
+  if (!can("ingestion.upload")) {
+    return (
+      <div className="page" data-testid="ingestion-page">
+        <PageHeader kicker="Ingestion" title="Data ingestion" />
+        <Empty title="Your role cannot import data" testId="ingestion-forbidden">Workbook imports are limited to District Authority and District Auditor roles.</Empty>
+      </div>
+    );
+  }
+  return <IngestionWorkspace />;
+}
+
+function IngestionWorkspace() {
   const { batchId } = useParams();
   const api = useApi();
   const navigate = useNavigate();

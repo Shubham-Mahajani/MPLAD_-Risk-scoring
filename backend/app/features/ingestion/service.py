@@ -1,6 +1,6 @@
 import hashlib
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core import config
@@ -121,7 +121,7 @@ def list_batches(db: Session, user: User, offset: int, limit: int) -> tuple[list
     q = select(IngestionBatch)
     if user.role != Role.PLATFORM_ADMIN:
         q = q.where(IngestionBatch.uploaded_by == user.id)
-    total = len(db.scalars(q.with_only_columns(IngestionBatch.id)).all())
+    total = db.scalar(q.with_only_columns(func.count(IngestionBatch.id)))
     rows = db.scalars(q.order_by(IngestionBatch.uploaded_at.desc()).offset(offset).limit(limit)).all()
     return [_batch_payload(b, include_issues=False) for b in rows], total
 

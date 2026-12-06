@@ -20,9 +20,9 @@ export default function RecommendationForm({ districts, onDone }) {
     setBusy(true);
     const body = Object.fromEntries(Object.entries(form).filter(([, v]) => v !== ""));
     try {
-      await api.post("/projects", body);
+      const r = await api.post("/projects", body);
       setForm(EMPTY);
-      onDone();
+      onDone(r.data.data);
     } catch (err) {
       setError(errorMessage(err));
     } finally {

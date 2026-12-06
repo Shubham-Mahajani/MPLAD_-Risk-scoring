@@ -109,7 +109,7 @@ class RowCheck:
         if cleaned != s:
             self.issue(col, Severity.INFO, "NORMALISED", f"'{s}' normalised to {cleaned}.")
         if nonneg and value < 0:
-            self.issue(col, Severity.ERROR, "NEGATIVE_AMOUNT", f"'{col}' cannot be negative.")
+            self.issue(col, Severity.ERROR, "NEGATIVE_AMOUNT", f"'{col}' cannot be negative (got {s}).")
             return None
         return value
 
@@ -251,14 +251,14 @@ def _validate_projects(result, sheet, ctx, file_projects):
         lat = rc.decimal("latitude", nonneg=False)
         lon = rc.decimal("longitude", nonneg=False)
         if lat is not None and not (-90 <= lat <= 90):
-            rc.issue("latitude", Severity.ERROR, "INVALID_COORDINATES", "Latitude must be between -90 and 90.")
+            rc.issue("latitude", Severity.ERROR, "INVALID_COORDINATES", f"Latitude must be between -90 and 90 (got {lat}).")
         if lon is not None and not (-180 <= lon <= 180):
-            rc.issue("longitude", Severity.ERROR, "INVALID_COORDINATES", "Longitude must be between -180 and 180.")
+            rc.issue("longitude", Severity.ERROR, "INVALID_COORDINATES", f"Longitude must be between -180 and 180 (got {lon}).")
         if (lat is None) != (lon is None):
             rc.issue("latitude", Severity.WARNING, "INCOMPLETE_COORDINATES", "Only one of latitude/longitude provided.")
         start, end = rc.date("start_date"), rc.date("expected_end_date")
         if isinstance(start, date) and isinstance(end, date) and end < start:
-            rc.issue("expected_end_date", Severity.ERROR, "DATE_ORDER", "Expected end date is before start date.")
+            rc.issue("expected_end_date", Severity.ERROR, "DATE_ORDER", f"Expected end date {end.isoformat()} is before start date {start.isoformat()}.")
         agency_src = rc.text("implementing_agency_id")
         agency_id = None
         if agency_src:
@@ -332,7 +332,7 @@ def _validate_progress(result, sheet, ctx, file_projects, all_projects):
         pdate = rc.date("progress_date", True)
         pct = rc.decimal("physical_progress_percent", True, nonneg=False)
         if pct is not None and not (0 <= pct <= 100):
-            rc.issue("physical_progress_percent", Severity.ERROR, "OUT_OF_RANGE", "Progress must be between 0 and 100.")
+            rc.issue("physical_progress_percent", Severity.ERROR, "OUT_OF_RANGE", f"Progress must be between 0 and 100 (got {pct}).")
         verification = rc.text("verification_status")
         if verification is None and "verification_status" in sheet.columns:
             rc.issue("verification_status", Severity.INFO, "OPTIONAL_OMITTED", "Verification status not provided.")

@@ -1,10 +1,10 @@
 import { Loader2 } from "lucide-react";
 
-const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
+const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function Money({ value, testId }) {
   if (value === null || value === undefined) return <span className="muted" data-testid={testId}>Not recorded</span>;
-  return <span className="num" data-testid={testId}>{money.format(Number(value))}</span>;
+  return <span className="num" data-testid={testId}>{money.format(String(value))}</span>;
 }
 
 export function formatDate(v) {

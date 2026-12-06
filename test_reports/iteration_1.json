@@ -1,0 +1,45 @@
+{
+  "summary": "Phase-1 MPLADS Risk Intelligence tested end-to-end against the public preview URL using real Clerk session tokens (API) and Clerk sign-in tickets (UI). Backend: 18 live API tests in tests/e2e/test_live_clerk_api.py. All 18 pass after one test-assertion fix. The existing 37 unit/integration tests also pass. Covered: health; 401 AUTH_REQUIRED envelope; pending user; ingestion preview, confirm, second confirm 409 and duplicate re-upload (DUPLICATE_FILE warning, DUPLICATE_EXISTING errors, 0 accepted, confirm 422); scope for auditor, northbrook auditor, IA1/IA2, MP and admin metadata-only view with ADMIN_SUPPORT_ACCESS; assignment flow (201, ENDED/ACTIVE, IA access moves, 409/422/403); MP recommendation (201/403); admin users PATCH (422 for IA without agency, 200, USER_ACCESS_UPDATED event, last-admin 409, non-admin 403); audit hash chain and IA audit scope; file-type, empty-file and corrupt-file rejections. Frontend: landing page; authority ingestion (upload, preview, totals, sheet cards, severity and sheet filters, confirm, confirmed note, history); project register (pager, district/status filters, search); detail (facts, assignments, payments, progress, documents, provenance); assign-agency form; pending screen; IA/MP/auditor/admin nav per role; MP recommendation form; admin users editor (IA+agency, auditor+jurisdiction, last-admin error shown); audit table with expandable rows and action filter; banner on every page; mobile 390px layout. No critical issues found. Only minor UX and code-quality issues.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/v1/ingestion/preview", "issue": "Validation messages do not include the bad value, e.g. OUT_OF_RANGE says 'Progress must be between 0 and 100.' without the value 120, and NEGATIVE_AMOUNT does not show the amount. Reviewers must open the workbook to see it."},
+      {"endpoint": "GET /api/v1/ingestion", "issue": "list_batches counts the total by loading every batch id into Python (len(...all())). Use select(func.count()) instead."},
+      {"endpoint": "GET /api/v1/projects (admin)", "issue": "Every admin list call writes an ADMIN_SUPPORT_ACCESS event, including paging and filtering. This is by design but floods the ledger. Consider debouncing or recording once per filter set."},
+      {"endpoint": "rbac PERMISSIONS ingestion.upload", "issue": "DISTRICT_AUDITOR has ingestion.upload, so auditors can preview and confirm imports into the register. Please confirm this matches the RBAC matrix, since an auditor writing the data they audit is a segregation-of-duties concern."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "IngestionPage (direct URL /ingestion as IA or MP)", "issue": "No route guard. An IA or MP who opens /ingestion directly sees the full upload UI, and History swallows the 403 as 'No uploads yet'. Only clicking Validate shows FORBIDDEN. Add a permission gate like the one AdminUsersPage shows.", "selector": "[data-testid='ingestion-page']", "priority": "LOW"},
+      {"component": "Money component", "issue": "Amounts are formatted with maximumFractionDigits 0 using Number(). Estimated amount 125000.50 shows as ₹1,25,001. This rounds decimal-string amounts in an audit tool. Show 2 decimals and avoid float conversion.", "selector": "[data-testid='project-facts']", "priority": "MEDIUM"},
+      {"component": "AssignAgencyForm", "issue": "The form is still shown on COMPLETED, CANCELLED and REJECTED projects (e.g. SYN-P-0057 Completed), although the backend returns 409. Hide or disable it for those statuses.", "selector": "[data-testid='assign-agency-form']", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "MP recommendation submit", "issue": "It works (project created and listed), but there is no success message and no navigation to the new project. The form just closes.", "affected_selectors": ["[data-testid='rec-submit-btn']"]}
+    ],
+    "design_issues": [
+      {"screen": "Project register (admin)", "issues": ["The Sanctioned and Implementing agency columns are shown for the admin metadata-only view and always appear empty or 'Not recorded'. Hide these columns for PLATFORM_ADMIN."]},
+      {"screen": "Assign agency form", "issues": ["Effective-from uses the browser's native date input (mm/dd/yyyy) instead of a styled date picker, which is inconsistent with the en-IN date display elsewhere."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/e2e/test_live_clerk_api.py", "/app/backend/tests/t1_make_temp_user.py", "/app/test_reports/pytest/e2e_results.xml"],
+  "action_items": [
+    "Fix Money formatting so decimal amounts are not rounded (show paise; avoid Number() on large decimal strings)",
+    "Add a permission gate on /ingestion for roles without ingestion.upload, and do not swallow the 403 in History",
+    "Hide or disable AssignAgencyForm for terminal project statuses",
+    "Optional: include the offending value in ingestion validation messages; give success feedback after a recommendation; hide sanctioned and agency columns in the admin list; confirm whether auditors should be allowed ingestion.upload"
+  ],
+  "critical_code_review_comments": [
+    "ingestion/service.list_batches: the total is computed in Python over all ids. Use a COUNT query.",
+    "ingestion/service.confirm re-validates against current DB state before persisting, so a duplicate-file preview correctly cannot be confirmed (verified).",
+    "core/auth._promote_if_bootstrap_admin calls the Clerk API on every request from a pending user whose email is in ADMIN_EMAILS. This is fine but could be rate-limited.",
+    "No delete or cancel endpoint for recommendations or batches. TEST data cannot be cleaned up through the API."
+  ],
+  "updated_files": ["/app/backend/tests/e2e/test_live_clerk_api.py (new)", "/app/backend/tests/t1_make_temp_user.py (new helper)"],
+  "success_rate": {"backend": "100% (18/18 live e2e + 37/37 existing)", "frontend": "~95% (all requested flows work; minor UX issues)"},
+  "seed_data_creation": "The sample workbook was confirmed as authority.kestrel through the UI: batch bat_46b822ffdb1e44b68bb76e301e0dff8e created 29 projects, 69 payments, 22 progress updates, 29 documents and 8 contractors. Additional PREVIEWED duplicate batches were created by the API tests. Two TEST_ projects were created by mp.kestrel and cannot be deleted (no delete API): prj_f15b404e70ce428fbe02abbcbf00520a 'TEST_T1 recommendation', currently assigned to SYN-IA-001 after 3 test assignments, and prj_0d281b30885f4fad831f69bba130e263 'TEST_T1 UI recommendation'. A temporary Clerk user test_t1_tmp+clerk_test@example.com was created; its Clerk account was deleted and its DB row was left inactive with no role (audit FKs).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run `python scripts/dev_test_users.py --tickets` for fresh tokens and tickets (each ticket is single-use; it also resets the roles of the 8 test users), and `python backend/tests/t1_make_temp_user.py` before the e2e suite (the admin test needs /tmp/t1_temp_user.json). The e2e suite assumes the sample workbook is already CONFIRMED (it is). The frontend .env URL is mplads-risk--70vvoexc.preview.emergentagent.com, which differs from the URL in the briefing; both respond. Browser scripts can read /tmp/dev_tokens.json and use browser.new_context() per user."
+}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { errorMessage, useApi } from "../../shared/api";
 import { ErrorNote, Money, PageHeader, Spinner, Tag, formatDate, formatDateTime, humanize } from "../../shared/ui";
@@ -78,6 +78,7 @@ const ASG_COLS = [
 
 export default function ProjectDetailPage() {
   const { projectId } = useParams();
+  const created = useLocation().state?.created;
   const api = useApi();
   const can = useCan();
   const [p, setP] = useState(null);
@@ -97,6 +98,7 @@ export default function ProjectDetailPage() {
         <Tag tone={statusTone(p.project_status)} testId="project-status-tag">{humanize(p.project_status)}</Tag>
         {p.is_synthetic && <Tag tone="warn" testId="project-synthetic-tag">Synthetic</Tag>}
       </PageHeader>
+      {created && <p className="notice ok" data-testid="recommendation-created-note">Recommendation submitted with status Recommended and recorded in the audit trail.</p>}
       {p.access_note && <p className="notice" data-testid="admin-access-note">{p.access_note} This view was recorded in the audit trail.</p>}
       <dl className="facts facts-wide" data-testid="project-facts">
         <Fact label="District">{p.district?.name || p.district_name}</Fact>
@@ -109,7 +111,7 @@ export default function ProjectDetailPage() {
         {"payments_total" in p && <Fact label="Payments recorded" testId="fact-payments-total"><Money value={p.payments_total} /></Fact>}
       </dl>
       {p.description && <p className="description">{p.description}</p>}
-      {can("project.assign_agency") && <AssignAgencyForm project={p} onDone={load} />}
+      {can("project.assign_agency") && !["COMPLETED", "CANCELLED", "REJECTED"].includes(p.project_status) && <AssignAgencyForm project={p} onDone={load} />}
       {p.assignments && <Section title="Agency assignments" count={p.assignments.length}><SimpleTable columns={ASG_COLS} rows={p.assignments} empty="No agency has been assigned." testId="assignments-table" /></Section>}
       {p.payments && <Section title="Payments" count={p.payments.length}><SimpleTable columns={PAY_COLS} rows={p.payments} empty="No payments recorded." testId="payments-table" /></Section>}
       {p.progress_updates && <Section title="Reported progress" count={p.progress_updates.length}><SimpleTable columns={PROG_COLS} rows={p.progress_updates} empty="No progress reported." testId="progress-table" /></Section>}

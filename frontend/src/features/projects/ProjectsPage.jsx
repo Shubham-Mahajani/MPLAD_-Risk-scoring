@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Plus, Search } from "lucide-react";
 import { errorMessage, useApi } from "../../shared/api";
 import { Empty, ErrorNote, Money, PageHeader, Pager, Spinner, Tag, humanize } from "../../shared/ui";
@@ -36,16 +36,16 @@ function Filters({ filters, setFilters, districts }) {
   );
 }
 
-function ProjectRow({ p }) {
+function ProjectRow({ p, restricted }) {
   return (
     <tr data-testid={`project-row-${p.source_project_id}`}>
       <td className="mono small">{p.source_project_id}</td>
       <td><Link to={`/projects/${p.id}`} className="row-link" data-testid={`project-link-${p.source_project_id}`}>{p.title}</Link></td>
       <td>{p.district_name}</td>
       <td>{p.category || <span className="muted">—</span>}</td>
-      <td className="right">{"sanctioned_amount" in p ? <Money value={p.sanctioned_amount} /> : <span className="muted">Restricted</span>}</td>
+      {!restricted && <td className="right"><Money value={p.sanctioned_amount} /></td>}
       <td><Tag tone={statusTone(p.project_status)}>{humanize(p.project_status)}</Tag></td>
-      <td>{p.implementing_agency_name || <span className="muted">Unassigned</span>}</td>
+      {!restricted && <td>{p.implementing_agency_name || <span className="muted">Unassigned</span>}</td>}
     </tr>
   );
 }
@@ -54,6 +54,8 @@ export default function ProjectsPage() {
   const api = useApi();
   const can = useCan();
   const { me } = useMe();
+  const navigate = useNavigate();
+  const restricted = me.role === "PLATFORM_ADMIN";
   const [filters, setFilters] = useState({ q: "", district_id: "", project_status: "", page: 1 });
   const [districts, setDistricts] = useState([]);
   const [result, setResult] = useState(null);
@@ -93,7 +95,7 @@ export default function ProjectsPage() {
           </button>
         )}
       </PageHeader>
-      {showForm && <RecommendationForm districts={districts} onDone={() => { setShowForm(false); load(); }} />}
+      {showForm && <RecommendationForm districts={districts} onDone={(created) => navigate(`/projects/${created.id}`, { state: { created: true } })} />}
       <Filters filters={filters} setFilters={setFilters} districts={districts} />
       <ErrorNote error={error} />
       {!result && !error && <Spinner />}
@@ -104,9 +106,9 @@ export default function ProjectsPage() {
         <div className="table-wrap">
           <table className="table" data-testid="projects-table">
             <thead>
-              <tr><th>Source ID</th><th>Title</th><th>District</th><th>Category</th><th className="right">Sanctioned</th><th>Status</th><th>Implementing agency</th></tr>
+              <tr><th>Source ID</th><th>Title</th><th>District</th><th>Category</th>{!restricted && <th className="right">Sanctioned</th>}<th>Status</th>{!restricted && <th>Implementing agency</th>}</tr>
             </thead>
-            <tbody>{result.data.map((p) => <ProjectRow key={p.id} p={p} />)}</tbody>
+            <tbody>{result.data.map((p) => <ProjectRow key={p.id} p={p} restricted={restricted} />)}</tbody>
           </table>
         </div>
       )}
