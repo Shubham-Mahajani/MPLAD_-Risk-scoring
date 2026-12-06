@@ -1,0 +1,24 @@
+# Secrets
+
+.env .env.* !.env.example *.pem \*.key credentials.json
+
+# Python
+
+**pycache**/ \*.py\[cod\] .pytest_cache/ .mypy_cache/ .ruff_cache/
+.venv/ venv/
+
+# Node
+
+node_modules/ dist/ build/ .next/
+
+# Editors and OS
+
+.vscode/ .idea/ .DS_Store Thumbs.db
+
+# Logs and temporary files
+
+\*.log tmp/ temp/
+
+# Private uploads/data
+
+uploads/ private_data/
