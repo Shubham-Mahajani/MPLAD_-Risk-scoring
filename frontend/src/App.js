@@ -1,4 +1,5 @@
 import { lazy } from "react";
+import { Link } from "react-router-dom";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Show, SignIn, SignUp } from "@clerk/react";
 import ClerkAuthProvider from "./components/auth/ClerkAuthProvider";
@@ -20,6 +21,27 @@ const InvestigationsPage = lazy(() => import("./features/investigations/Investig
 const InvestigationDetailPage = lazy(() => import("./features/investigations/InvestigationDetailPage"));
 const EvidencePage = lazy(() => import("./features/evidence/EvidencePage"));
 
+// Pages owned by other agents may not exist yet: resolve them lazily from a context so a missing file never breaks the build.
+const optionalPages = require.context("./features", true, /^\.\/(home\/HomePage|help\/HelpPage|map\/MapPage)\.jsx?$/, "lazy");
+function ComingSoon({ name }) {
+  return (
+    <div className="page" data-testid="coming-soon">
+      <h1>{name}</h1>
+      <p className="muted">This page is being prepared and will appear here soon.</p>
+      <Link to="/dashboard" className="btn btn-ghost">Go to the dashboard</Link>
+    </div>
+  );
+}
+function safeLazy(key, name) {
+  return lazy(() => {
+    const found = optionalPages.keys().find((k) => k === `./${key}.jsx` || k === `./${key}.js`);
+    return found ? optionalPages(found) : Promise.resolve({ default: () => <ComingSoon name={name} /> });
+  });
+}
+const HomePage = safeLazy("home/HomePage", "Home");
+const HelpPage = safeLazy("help/HelpPage", "Help & guardrails");
+const MapPage = safeLazy("map/MapPage", "District map");
+
 // Dev-only UI preview (REACT_APP_UI_PREVIEW=true): no Clerk, mock API, role switcher. Dead code in normal builds.
 const PREVIEW = process.env.REACT_APP_UI_PREVIEW === "true";
 const PreviewShell = PREVIEW ? require("./preview/PreviewShell").default : null;
@@ -29,11 +51,14 @@ function Workspace() {
   if (loading) return <div className="landing"><SyntheticBanner /><div className="gate-wrap"><div className="center-card"><Spinner label="Loading your access" /></div></div></div>;
   if (error) return <AccountProblem error={error} />;
   if (me.access_pending) return <AwaitingAccess me={me} />;
-  const home = me.permissions.includes("dashboard.view") ? "/dashboard" : me.permissions.includes("project.view") ? "/projects" : "/audit";
+  const home = me.permissions.some((p) => ["dashboard.view", "project.view", "audit.view"].includes(p)) ? "/home" : "/help";
   return (
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Navigate to={home} replace />} />
+        <Route path="home" element={<HomePage />} />
+        <Route path="help" element={<HelpPage />} />
+        <Route path="map" element={<MapPage />} />
         <Route path="projects" element={<ProjectsPage />} />
         <Route path="projects/:projectId" element={<ProjectDetailPage />} />
         <Route path="ingestion" element={<IngestionPage />} />

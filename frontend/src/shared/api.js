@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import axios from "axios";
 import { useAuth } from "@clerk/react";
 
@@ -7,15 +7,17 @@ export const API_BASE = `${process.env.REACT_APP_BACKEND_URL || ""}/api/v1`;
 
 function useClerkApi() {
   const { getToken } = useAuth();
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
   return useMemo(() => {
     const client = axios.create({ baseURL: API_BASE });
     client.interceptors.request.use(async (cfg) => {
-      const token = await getToken();
+      const token = await getTokenRef.current();
       if (token) cfg.headers.Authorization = `Bearer ${token}`;
       return cfg;
     });
     return client;
-  }, [getToken]);
+  }, []);
 }
 
 // Build-time switch: with REACT_APP_UI_PREVIEW unset the preview branch is dead code and is not bundled.

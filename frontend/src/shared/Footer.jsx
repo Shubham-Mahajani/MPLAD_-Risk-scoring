@@ -1,3 +1,7 @@
+import { Link } from "react-router-dom";
+import { useLang } from "../app/lang";
+import "./shell.css";
+
 /* Brand mark, hand-built monument skyline and application footer. No external assets. */
 
 export function BrandMark({ size = 40 }) {
@@ -137,60 +141,57 @@ export function SkylineFooter({ className = "" }) {
   );
 }
 
+const fire = (name) => () => window.dispatchEvent(new Event(name));
+
 export function AppFooter() {
+  const { t } = useLang();
   return (
-    <footer className="app-footer" data-testid="app-footer">
-      <div className="footer-inner">
-        <div className="footer-brand">
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <BrandMark size={40} />
-            <div>
-              <div className="brand-name" style={{ color: "var(--ink)" }}>MPLADS Risk Intelligence</div>
-              <div className="brand-sub" style={{ color: "var(--muted)" }}>Audit-triage workspace</div>
-            </div>
+    <footer className="app-footer sf" data-testid="app-footer" aria-label={t("footerNav")}>
+      <div className="sf-main">
+        <div className="sf-brand">
+          <BrandMark size={40} />
+          <div>
+            <div className="sf-name">MPLADS Risk Intelligence</div>
+            <div className="sf-sub">{t("brandSub")}</div>
+            <p className="sf-guard">{t("footerGuard")}</p>
           </div>
-          <p>A reviewer's workspace that organises records and surfaces potential anomalies for human verification.</p>
         </div>
-        <div className="footer-col" id="about-platform">
-          <h4>About the platform</h4>
-          <ul>
-            <li>Project register and import history</li>
-            <li>Explainable risk signals</li>
-            <li>Investigations and evidence</li>
-            <li>Append-only audit trail</li>
-          </ul>
-        </div>
-        <div className="footer-col" id="guardrails">
-          <h4>Guardrails</h4>
-          <ul>
-            <li>Human-in-the-loop review</li>
-            <li>A risk signal is not a fraud verdict</li>
-            <li>Missing data is low coverage, not low risk</li>
-            <li>Synthetic data only</li>
-          </ul>
-        </div>
-        <div className="footer-col" id="roles-access">
-          <h4>Roles &amp; access</h4>
-          <ul>
-            <li>MP Office</li>
-            <li>District Authority and Auditor</li>
-            <li>Implementing Agency</li>
-            <li>Platform Administrator</li>
-          </ul>
-        </div>
-        <div className="footer-col" id="help-support">
-          <h4>Help &amp; support</h4>
-          <ul>
-            <li>User guide (placeholder)</li>
-            <li>Report an issue (placeholder)</li>
-            <li>Data dictionary (placeholder)</li>
-          </ul>
-        </div>
+        <nav className="sf-cols" aria-label={t("footerNav")}>
+          <div className="sf-col">
+            <h2>Platform</h2>
+            <ul>
+              <li><Link to="/home">{t("home")}</Link></li>
+              <li><Link to="/help">{t("help")}</Link></li>
+              <li><Link to="/help#scoring">How scoring works</Link></li>
+            </ul>
+          </div>
+          <div className="sf-col">
+            <h2>Guardrails</h2>
+            <ul>
+              <li><Link to="/help#responsible-ai">Responsible AI</Link></li>
+              <li><Link to="/help#scoring">Risk signals, not verdicts</Link></li>
+            </ul>
+          </div>
+          <div className="sf-col">
+            <h2>{t("roles")}</h2>
+            <ul>
+              <li><button type="button" onClick={fire("mplads:roles")}>Who can see what</button></li>
+              <li><Link to="/help#roles">Role guide</Link></li>
+            </ul>
+          </div>
+          <div className="sf-col">
+            <h2>Accessibility</h2>
+            <ul>
+              <li><Link to="/help#accessibility">Accessibility statement</Link></li>
+              <li><button type="button" onClick={fire("mplads:shortcuts")}>{t("shortcuts")}</button></li>
+            </ul>
+          </div>
+        </nav>
       </div>
-      <SkylineFooter />
-      <div className="footer-base">
-        <strong>MPLADS Risk Intelligence</strong> &middot; Decision-support only. Synthetic demonstration data; not connected to any government system.
-        <br />&copy; {new Date().getFullYear()} MPLADS Risk Intelligence. All rights reserved.
+      <div className="sf-skyline"><SkylineFooter /></div>
+      <div className="sf-base">
+        <span><strong>MPLADS Risk Intelligence</strong> &middot; {t("footerNote")}</span>
+        <span>&copy; {new Date().getFullYear()} MPLADS Risk Intelligence. {t("rights")}</span>
       </div>
     </footer>
   );

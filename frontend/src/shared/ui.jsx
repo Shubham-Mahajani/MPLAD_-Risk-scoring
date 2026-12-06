@@ -1,6 +1,8 @@
-import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, Info, Loader2, X } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, Info, Loader2, Lock, OctagonAlert, X } from "lucide-react";
+import { formatINRCompact, formatINRFull } from "./format";
+import "./ds.css";
 
 export { AppFooter, BrandMark, SkylineFooter } from "./Footer";
 
@@ -9,6 +11,13 @@ const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR
 function MoneyImpl({ value, testId }) {
   if (value === null || value === undefined) return <span className="muted" data-testid={testId}>Not recorded</span>;
   return <span className="num" data-testid={testId}>{money.format(String(value))}</span>;
+}
+
+/** KPI-friendly money: "₹4.65 Cr" with the full value in title + aria-label. Missing -> "Not recorded" (never zero). */
+function MoneyCompactImpl({ value, digits = 2, testId }) {
+  if (value === null || value === undefined || value === "") return <span className="muted" data-testid={testId}>Not recorded</span>;
+  const full = formatINRFull(value);
+  return <abbr className="money-compact num" title={full} aria-label={full} data-testid={testId}>{formatINRCompact(value, { digits })}</abbr>;
 }
 
 export function formatDate(v) {
@@ -32,8 +41,30 @@ export function Spinner({ label = "Loading" }) {
   return <div className="spinner" data-testid="loading-indicator"><Loader2 size={16} className="spin" /> {label}…</div>;
 }
 
+export function NoAccess({ title = "This page isn't available for your role", allowed, children, error, testId = "no-access" }) {
+  return (
+    <div className="no-access" role="region" aria-label={title} data-testid={testId}>
+      <span className="no-access-icon"><Lock size={26} aria-hidden="true" /></span>
+      <h2 className="no-access-title">{title}</h2>
+      {allowed && <p className="no-access-who">Available to: <strong>{allowed}</strong>.</p>}
+      <p className="muted">{children || "You can still use the parts of the workspace made for your role. Nothing is wrong with your account."}</p>
+      <div className="no-access-actions">
+        <Link className="btn btn-primary" to="/home" data-testid="no-access-home">Go to Home</Link>
+        <Link className="btn btn-ghost" to="/help#roles" data-testid="no-access-help">What can my role do?</Link>
+      </div>
+      {error && (
+        <details className="no-access-tech">
+          <summary>Technical details</summary>
+          <div className="mono small">{error.code}{error.message ? ` - ${error.message}` : ""}{error.requestId ? ` (request ${error.requestId})` : ""}</div>
+        </details>
+      )}
+    </div>
+  );
+}
+
 export function ErrorNote({ error, testId = "error-note" }) {
   if (!error) return null;
+  if (error.code === "FORBIDDEN" || error.status === 403) return <NoAccess error={error} testId={testId} />;
   return (
     <div className="error-note" role="alert" data-testid={testId}>
       <strong>{error.code}</strong> — {error.message}
@@ -44,12 +75,13 @@ export function ErrorNote({ error, testId = "error-note" }) {
     </div>
   );
 }
-
-function EmptyImpl({ title, children, testId = "empty-state" }) {
+function EmptyImpl({ title, children, testId = "empty-state", icon: Icon, action }) {
   return (
     <div className="empty" data-testid={testId}>
+      {Icon && <span className="empty-icon"><Icon size={22} aria-hidden="true" /></span>}
       <p className="empty-title">{title}</p>
       {children && <p className="muted">{children}</p>}
+      {action && <div className="empty-actions">{action}</div>}
     </div>
   );
 }
@@ -146,14 +178,88 @@ function StatusPillImpl({ status, tone, children, testId }) {
   return <span className={cx("status-pill", `tone-${t}`)} data-testid={testId}>{children || humanize(status)}</span>;
 }
 
-export function DataTable({ children, tall = false, sticky = false, caption, compact = false, className, testId }) {
+/**
+ * DataTable props (all optional, backward compatible):
+ *  responsive: "cards" (default; stacked cards under 640px, cells get data-label from <th>) | "scroll"
+ *  density: "comfortable" | "compact" (controlled); densityToggle: show built-in toggle
+ *  columns: [{ width, min, max, nowrap, align }] per column index (width hints)
+ */
+export function DataTable({ children, tall = false, sticky = false, caption, compact = false, className, testId, responsive = "cards", density, densityToggle = false, columns }) {
+  const [localDensity, setLocalDensity] = useState(compact ? "compact" : "comfortable");
+  const dens = density || (densityToggle ? localDensity : compact ? "compact" : "comfortable");
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const heads = Array.from(root.querySelectorAll("thead tr:last-child th"));
+    const labels = heads.map((h) => (h.getAttribute("aria-label") || h.textContent || "").trim());
+    root.querySelectorAll("tbody tr").forEach((tr) => {
+      Array.from(tr.children).forEach((td, i) => {
+        if (td.tagName !== "TD" || td.colSpan > 1) return;
+        if (labels[i] && td.getAttribute("data-label") !== labels[i]) td.setAttribute("data-label", labels[i]);
+      });
+    });
+    if (columns) {
+      const px = (v) => (typeof v === "number" ? `${v}px` : v);
+      root.querySelectorAll("tr").forEach((tr) => {
+        Array.from(tr.children).forEach((c, i) => {
+          const k = columns[i];
+          if (!k || c.colSpan > 1) return;
+          if (k.min) c.style.minWidth = px(k.min);
+          if (k.max) c.style.maxWidth = px(k.max);
+          if (k.width) c.style.width = px(k.width);
+          if (k.nowrap) c.classList.add("nowrap");
+          if (k.align === "right") c.classList.add("right");
+        });
+      });
+    }
+  });
   return (
-    <div className={cx("table-wrap", tall && "tall", sticky && "sticky")} data-testid={testId} tabIndex={0} role="region" aria-label={caption || "Data table"}>
-      <table className={cx("table", compact && "compact", className)}>
-        {caption && <caption className="sr-only">{caption}</caption>}
-        {children}
-      </table>
-    </div>
+    <>
+      {densityToggle && !density && (
+        <div className="table-tools">
+          <span className="muted small">Row density</span>
+          <div className="density" role="group" aria-label="Row density">
+            {["comfortable", "compact"].map((d) => (
+              <button key={d} type="button" aria-pressed={dens === d} onClick={() => setLocalDensity(d)}>{d === "compact" ? "Compact" : "Comfortable"}</button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div ref={ref} className={cx("table-wrap", tall && "tall", sticky && "sticky", responsive === "cards" && "cards")} data-testid={testId} tabIndex={0} role="region" aria-label={caption || "Data table"}>
+        <table className={cx("table", dens === "compact" && "compact", className)}>
+          {caption && <caption className="sr-only">{caption}</caption>}
+          {children}
+        </table>
+      </div>
+    </>
+  );
+}
+
+/** Numbered pagination: {page, pageSize, total, onPage, onPageSize?, sizes?}. */
+export function Pagination({ page, pageSize, total, onPage, onPageSize, sizes = [10, 25, 50], testId = "pagination" }) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const nums = [];
+  for (let i = 1; i <= pages; i += 1) if (i === 1 || i === pages || Math.abs(i - page) <= 1) nums.push(i);
+  const items = [];
+  nums.forEach((n, i) => { if (i && n - nums[i - 1] > 1) items.push(`gap-${n}`); items.push(n); });
+  const from = total ? (page - 1) * pageSize + 1 : 0;
+  return (
+    <nav className="pager" aria-label="Pagination" data-testid={testId}>
+      <span className="muted" aria-live="polite">{from}-{Math.min(total, page * pageSize)} of {total}</span>
+      {onPageSize && (
+        <label className="pager-size">Rows
+          <select value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))}>{sizes.map((n) => <option key={n} value={n}>{n}</option>)}</select>
+        </label>
+      )}
+      <button type="button" className="btn btn-ghost btn-sm" disabled={page <= 1} onClick={() => onPage(page - 1)} data-testid={`${testId}-prev`}>Previous</button>
+      <span className="pager-pages">
+        {items.map((n) => (typeof n === "string"
+          ? <span key={n} className="pager-gap" aria-hidden="true">…</span>
+          : <button key={n} type="button" className="pager-page" aria-current={n === page ? "page" : undefined} aria-label={`Page ${n}`} onClick={() => onPage(n)}>{n}</button>))}
+      </span>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={page >= pages} onClick={() => onPage(page + 1)} data-testid={`${testId}-next`}>Next</button>
+    </nav>
   );
 }
 
@@ -411,8 +517,332 @@ export function useToast() {
 }
 
 
+/* ==========================================================================
+   Round 2 primitives
+   ========================================================================== */
+
+/** Button with loading state. variant: primary|secondary|ghost|danger; size: sm|md|lg. */
+export function Button({ variant = "primary", size = "md", loading = false, icon: Icon, children, className, disabled, type = "button", ...props }) {
+  return (
+    <button type={type} className={cx("btn", `btn-${variant}`, size !== "md" && `btn-${size}`, className)} disabled={disabled || loading} aria-busy={loading || undefined} {...props}>
+      {loading ? <Loader2 size={15} className="btn-spin" aria-hidden="true" /> : Icon && <Icon size={15} aria-hidden="true" />}
+      {children}
+    </button>
+  );
+}
+
+export function Switch({ checked, onChange, label, disabled, id, testId, ...props }) {
+  const auto = useId();
+  return (
+    <label className="switch" htmlFor={id || auto}>
+      <input id={id || auto} type="checkbox" role="switch" checked={!!checked} disabled={disabled} onChange={(e) => onChange?.(e.target.checked, e)} data-testid={testId} {...props} />
+      <span className="switch-track" aria-hidden="true" />
+      {label && <span>{label}</span>}
+    </label>
+  );
+}
+
+const CALLOUT_ICON = { info: Info, warn: AlertTriangle, error: OctagonAlert, success: CheckCircle2 };
+/** tone: info|warn|error|success. error -> role=alert, others role=status (polite). */
+export function Callout({ tone = "info", title, children, testId, className }) {
+  const Icon = CALLOUT_ICON[tone] || Info;
+  return (
+    <div className={cx("callout", tone, className)} role={tone === "error" ? "alert" : "status"} data-testid={testId}>
+      <Icon size={18} aria-hidden="true" />
+      <div className="callout-body">{title && <strong className="callout-title">{title}</strong>}{children}</div>
+    </div>
+  );
+}
+
+/** items: [{label, value}] or children <dt>/<dd>. stacked: label above value. */
+export function KeyValue({ items, stacked = false, children, className, testId }) {
+  return (
+    <dl className={cx("kv", stacked && "stacked", className)} data-testid={testId}>
+      {items ? items.map((it, i) => (
+        <KVRow key={it.id ?? i} label={it.label} value={it.value} />
+      )) : children}
+    </dl>
+  );
+}
+function KVRow({ label, value }) {
+  return <><dt>{label}</dt><dd>{value ?? "—"}</dd></>;
+}
+
+/** GOV.UK error summary. errors: [{id (field id), message}]. Focuses itself when `errors` becomes non-empty. */
+export function FormErrorSummary({ errors = [], title = "There is a problem", testId = "form-error-summary" }) {
+  const ref = useRef(null);
+  const count = errors.length;
+  useEffect(() => { if (count) ref.current?.focus(); }, [count]);
+  if (!count) return null;
+  const go = (e, id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    e.preventDefault();
+    el.scrollIntoView({ block: "center" });
+    el.focus();
+  };
+  return (
+    <div ref={ref} className="error-summary" role="alert" tabIndex={-1} aria-labelledby="error-summary-title" data-testid={testId}>
+      <h2 id="error-summary-title">{title}</h2>
+      <ul>{errors.map((er) => <li key={er.id}><a href={`#${er.id}`} onClick={(e) => go(e, er.id)}>{er.message}</a></li>)}</ul>
+    </div>
+  );
+}
+
+export function SkeletonCard({ lines = 3 }) {
+  return <div className="skeleton-card" aria-hidden="true"><span className="skeleton" style={{ height: 12, width: "40%" }} /><span className="skeleton" style={{ height: 30, width: "60%" }} />{lines > 2 && <span className="skeleton" style={{ height: 12, width: "80%" }} />}</div>;
+}
+export function SkeletonStatGrid({ count = 4 }) {
+  return <div className="skeleton-grid" aria-busy="true"><span className="sr-only">Loading</span>{Array.from({ length: count }).map((_, i) => <SkeletonCard key={i} />)}</div>;
+}
+export function SkeletonTable({ rows = 6, cols = 5 }) {
+  const tpl = { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` };
+  return (
+    <div className="skeleton-table" aria-busy="true" data-testid="skeleton-table">
+      <span className="sr-only">Loading</span>
+      {Array.from({ length: rows }).map((_, r) => (
+        <div key={r} className="skeleton-row" style={tpl}>{Array.from({ length: cols }).map((__, c) => <span key={c} className="skeleton" style={{ height: 14, width: c === 0 ? "70%" : "90%" }} />)}</div>
+      ))}
+    </div>
+  );
+}
+
+/* ---- Tooltip: shows on hover + keyboard focus, Esc dismisses, linked via aria-describedby ---- */
+export function Tooltip({ label, children, placement = "top" }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <span className="tooltip-wrap" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+      onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
+      <span aria-describedby={open ? id : undefined} style={{ display: "inline-flex" }}>{children}</span>
+      {open && <span role="tooltip" id={id} className={cx("tooltip", placement === "bottom" && "bottom")}>{label}</span>}
+    </span>
+  );
+}
+
+/* ---- Popover: anchored, flips near viewport edges, Esc / click-outside close, focus management ---- */
+/**
+ * <Popover open onClose anchorRef placement="bottom-end"|"bottom-start"|"top-end"|"top-start" label="Account menu" role="dialog"|"menu">
+ * Focus moves to the first [data-autofocus]/focusable child on open and returns to the anchor on close. Tab leaves and closes.
+ */
+export function Popover({ open, onClose, anchorRef, placement = "bottom-end", label, role = "dialog", children, className, testId }) {
+  const ref = useRef(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const [pos, setPos] = useState({ top: -9999, left: -9999 });
+  const place = useCallback(() => {
+    const a = anchorRef?.current?.getBoundingClientRect();
+    const n = ref.current;
+    if (!a || !n) return;
+    const w = n.offsetWidth;
+    const h = n.offsetHeight;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let [v, hz] = placement.split("-");
+    if (v === "bottom" && a.bottom + 8 + h > vh && a.top - 8 - h > 0) v = "top";
+    else if (v === "top" && a.top - 8 - h < 0 && a.bottom + 8 + h <= vh) v = "bottom";
+    let left = hz === "end" ? a.right - w : a.left;
+    left = Math.max(8, Math.min(left, vw - w - 8));
+    const top = v === "bottom" ? a.bottom + 8 : Math.max(8, a.top - 8 - h);
+    setPos({ top, left });
+  }, [anchorRef, placement]);
+  useLayoutEffect(() => { if (open) place(); }, [open, place, children]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const anchor = anchorRef?.current;
+    const node = ref.current;
+    const first = node?.querySelector("[data-autofocus]") || node?.querySelector(FOCUSABLE) || node;
+    first?.focus({ preventScroll: true });
+    const onDown = (e) => { if (!node?.contains(e.target) && !anchor?.contains(e.target)) closeRef.current?.(); };
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); closeRef.current?.(); anchor?.focus?.(); }
+      else if (e.key === "Tab" && role !== "menu") {
+        const items = Array.from(node.querySelectorAll(FOCUSABLE));
+        if (!items.length) return;
+        const a = items[0]; const z = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
+        else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+      } else if (e.key === "Tab") { closeRef.current?.(); }
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey, true);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, anchorRef, place, role]);
+  if (!open) return null;
+  return (
+    <div ref={ref} className={cx("popover", className)} style={pos} role={role} aria-label={label} tabIndex={-1} data-testid={testId}>{children}</div>
+  );
+}
+
+/** Menu: arrow/Home/End navigation over MenuItem children. Use inside <Popover role="menu">. */
+export function Menu({ children, label, onClose }) {
+  const ref = useRef(null);
+  const onKey = (e) => {
+    const items = Array.from(ref.current.querySelectorAll('[role="menuitem"]:not([aria-disabled="true"])'));
+    const i = items.indexOf(document.activeElement);
+    let n = null;
+    if (e.key === "ArrowDown") n = items[(i + 1) % items.length];
+    else if (e.key === "ArrowUp") n = items[(i - 1 + items.length) % items.length];
+    else if (e.key === "Home") n = items[0];
+    else if (e.key === "End") n = items[items.length - 1];
+    if (n) { e.preventDefault(); n.focus(); }
+  };
+  return <div ref={ref} className="menu" role="presentation" aria-label={label} onKeyDown={onKey} onClick={(e) => { if (e.target.closest?.('[role="menuitem"]')) onClose?.(); }}>{children}</div>;
+}
+export function MenuItem({ icon: Icon, children, to, href, danger, disabled, onClick, testId, ...props }) {
+  const cls = cx("menu-item", danger && "danger");
+  const common = { role: "menuitem", className: cls, "aria-disabled": disabled || undefined, "data-testid": testId, tabIndex: -1, ...props };
+  const body = <>{Icon && <Icon size={16} aria-hidden="true" />}{children}</>;
+  if (to) return <Link to={to} {...common}>{body}</Link>;
+  if (href) return <a href={href} {...common}>{body}</a>;
+  return <button type="button" {...common} onClick={disabled ? undefined : onClick}>{body}</button>;
+}
+export function MenuSeparator() { return <hr className="menu-sep" />; }
+export function MenuLabel({ children }) { return <div className="menu-label">{children}</div>; }
+
+/* ---- Combobox: accessible custom select (APG select-only combobox + optional filter) ---- */
+function normaliseOptions(options, children) {
+  if (options) return options.map((o) => (typeof o === "string" ? { value: o, label: o } : { value: o.value, label: o.label ?? String(o.value), disabled: o.disabled }));
+  const out = [];
+  const walk = (nodes) => {
+    (Array.isArray(nodes) ? nodes : [nodes]).forEach((c) => {
+      if (!c || !c.props) return;
+      if (c.type === "option") out.push({ value: c.props.value ?? String(c.props.children), label: typeof c.props.children === "string" ? c.props.children : String(c.props.value), disabled: c.props.disabled });
+      else if (c.props.children) walk(c.props.children);
+    });
+  };
+  walk(children);
+  return out;
+}
+
+/**
+ * Same props as <Select> (options, children <option>, placeholder, value, onChange(e) with e.target.value/name, disabled, id, name,
+ * aria-*, data-testid on the trigger) plus: size "sm"|"md", clearable, searchable (default: auto when > 8 options), emptyText.
+ */
+export function Combobox({ options, children, placeholder, value, onChange, disabled, id, name, size = "md", clearable = false, searchable, emptyText = "No matches", className, "data-testid": testId, ...aria }) {
+  const uid = useId();
+  const all = useMemo(() => {
+    const base = normaliseOptions(options, children);
+    return placeholder !== undefined && !base.some((o) => o.value === "") ? [{ value: "", label: placeholder, placeholder: true }, ...base] : base;
+  }, [options, children, placeholder]);
+  const canSearch = searchable ?? all.length > 8;
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [active, setActive] = useState(0);
+  const [up, setUp] = useState(false);
+  const root = useRef(null);
+  const trigger = useRef(null);
+  const search = useRef(null);
+  const listRef = useRef(null);
+  const typed = useRef({ s: "", t: 0 });
+  const shown = useMemo(() => (q ? all.filter((o) => String(o.label).toLowerCase().includes(q.toLowerCase())) : all), [all, q]);
+  const cur = all.find((o) => String(o.value) === String(value ?? ""));
+  const showPlaceholder = !cur || cur.placeholder;
+  const emit = (v) => onChange?.({ target: { value: v, name, id }, currentTarget: { value: v, name, id }, type: "change" });
+
+  const doOpen = () => {
+    if (disabled) return;
+    const r = trigger.current?.getBoundingClientRect();
+    if (r) setUp(window.innerHeight - r.bottom < 300 && r.top > window.innerHeight - r.bottom);
+    setQ("");
+    const idx = Math.max(0, all.findIndex((o) => String(o.value) === String(value ?? "")));
+    setActive(idx);
+    setOpen(true);
+  };
+  const doClose = (refocus = true) => { setOpen(false); if (refocus) trigger.current?.focus(); };
+  const choose = (o) => { if (!o || o.disabled) return; emit(o.value); doClose(); };
+  useEffect(() => { if (open && canSearch) search.current?.focus(); }, [open, canSearch]);
+  useEffect(() => { if (open) listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" }); }, [open, active]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (!root.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  const move = (d) => {
+    if (!shown.length) return;
+    let i = active;
+    for (let k = 0; k < shown.length; k += 1) { i = (i + d + shown.length) % shown.length; if (!shown[i].disabled) break; }
+    setActive(i);
+  };
+  const onKey = (e) => {
+    if (!open) {
+      if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); doOpen(); }
+      else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !canSearch) {
+        const now = Date.now();
+        typed.current = { s: now - typed.current.t > 600 ? e.key : typed.current.s + e.key, t: now };
+        const hit = all.find((o) => !o.disabled && String(o.label).toLowerCase().startsWith(typed.current.s.toLowerCase()));
+        if (hit) emit(hit.value);
+      }
+      return;
+    }
+    if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
+    else if (e.key === "Home") { e.preventDefault(); setActive(0); }
+    else if (e.key === "End") { e.preventDefault(); setActive(Math.max(0, shown.length - 1)); }
+    else if (e.key === "Enter") { e.preventDefault(); choose(shown[active]); }
+    else if (e.key === " " && !canSearch) { e.preventDefault(); choose(shown[active]); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); doClose(); }
+    else if (e.key === "Tab") { setOpen(false); }
+    else if (e.key.length === 1 && !canSearch && !e.ctrlKey && !e.metaKey) {
+      const now = Date.now();
+      typed.current = { s: now - typed.current.t > 600 ? e.key : typed.current.s + e.key, t: now };
+      const i = shown.findIndex((o) => !o.disabled && String(o.label).toLowerCase().startsWith(typed.current.s.toLowerCase()));
+      if (i >= 0) setActive(i);
+    }
+  };
+  const listId = `${uid}-list`;
+  const optId = (i) => `${uid}-opt-${i}`;
+  const comboProps = { role: "combobox", "aria-expanded": open, "aria-controls": open ? listId : undefined, "aria-activedescendant": open && shown[active] ? optId(active) : undefined };
+  return (
+    <div className={cx("cbx", size === "sm" && "sm", className)} data-open={open} ref={root}>
+      <button ref={trigger} type="button" id={id} className="cbx-trigger" disabled={disabled} aria-haspopup="listbox" data-testid={testId}
+        {...(canSearch ? { "aria-expanded": open } : comboProps)} {...aria}
+        onClick={() => (open ? doClose() : doOpen())} onKeyDown={onKey}>
+        <span className={cx("cbx-value", showPlaceholder && "placeholder")}>{showPlaceholder ? (placeholder ?? "Select…") : cur.label}</span>
+        <span className="cbx-icons">
+          {clearable && !showPlaceholder && !disabled && (
+            <span role="button" tabIndex={-1} className="cbx-clear" aria-label="Clear selection" onClick={(e) => { e.stopPropagation(); emit(""); }}><X size={14} aria-hidden="true" /></span>
+          )}
+          <ChevronDown size={16} className="cbx-chev" aria-hidden="true" />
+        </span>
+      </button>
+      {name && <input type="hidden" name={name} value={value ?? ""} />}
+      {open && (
+        <div className={cx("cbx-pop", up && "up")}>
+          {canSearch && (
+            <div className="cbx-search">
+              <input ref={search} type="text" value={q} placeholder="Search…" aria-label="Filter options" autoComplete="off" onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey} {...comboProps} />
+            </div>
+          )}
+          <ul ref={listRef} id={listId} role="listbox" className="cbx-list" aria-label={aria["aria-label"]}>
+            {shown.map((o, i) => (
+              <li key={`${o.value}-${i}`} id={optId(i)} role="option" className="cbx-opt" aria-selected={String(o.value) === String(value ?? "")} aria-disabled={o.disabled || undefined}
+                data-active={i === active} onMouseMove={() => i !== active && setActive(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(o)}>
+                <span className="lbl">{o.label}</span>
+                {String(o.value) === String(value ?? "") && <Check size={16} aria-hidden="true" />}
+              </li>
+            ))}
+            {!shown.length && <li className="cbx-empty" role="presentation">{emptyText}</li>}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Pure presentational components are memoised so large lists/tables skip re-rendering unchanged cells.
 export const Money = memo(MoneyImpl);
+export const MoneyCompact = memo(MoneyCompactImpl);
+export { formatINRCompact, formatINRFull };
 export const Tag = memo(TagImpl);
 export const Pager = memo(PagerImpl);
 export const StatCard = memo(StatCardImpl);

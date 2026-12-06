@@ -1,10 +1,13 @@
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { UserButton } from "@clerk/react";
-import { FileCheck2, FileSpreadsheet, FolderKanban, LayoutDashboard, ListOrdered, Menu, ScrollText, SearchCheck, ShieldAlert,
-  Users, X } from "lucide-react";
-import { ROLE_LABELS, useCan, useMe } from "./MeContext";
+import { FileCheck2, FileSpreadsheet, FolderKanban, House, LayoutDashboard, LifeBuoy, ListOrdered, Map as MapIcon, Menu, PanelLeftClose, PanelLeftOpen, ScrollText,
+  SearchCheck, ShieldAlert, ShieldCheck, Users, X } from "lucide-react";
+import { useCan, useMe } from "./MeContext";
+import { useLang } from "./lang";
+import { useFetch } from "../shared/hooks";
+import { CommandPalette, HelpButton, LangToggle, NotificationsBell, ProfileMenu, RolesModal, SearchButton, ShortcutsModal, useAttention } from "./TopbarWidgets";
 import { AppFooter, BrandMark, Breadcrumbs, Spinner } from "../shared/ui";
+import "../shared/shell.css";
 
 export function SyntheticBanner() {
   return (
@@ -18,123 +21,242 @@ export function SyntheticBanner() {
   );
 }
 
-function NavItem({ to, icon: Icon, label, testId }) {
+const RAIL_KEY = "mplads.nav.rail";
+const DRAWER_QUERY = "(max-width: 1023.98px)";
+
+function useIsDrawer() {
+  const [m, setM] = useState(() => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia(DRAWER_QUERY).matches : false));
+  useEffect(() => {
+    if (!window.matchMedia) return undefined;
+    const mq = window.matchMedia(DRAWER_QUERY);
+    const on = () => setM(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return m;
+}
+
+function NavItem({ to, icon: Icon, label, testId, badge, rail }) {
   return (
-    <NavLink to={to} className={({ isActive }) => `nav-item${isActive ? " active" : ""}`} data-testid={testId}>
-      <Icon size={17} strokeWidth={1.75} aria-hidden="true" /> <span>{label}</span>
+    <NavLink to={to} className={({ isActive }) => `nav-item${isActive ? " active" : ""}`} data-testid={testId} data-label={label} title={rail ? label : undefined}
+      aria-label={badge ? `${label}, ${badge} need attention` : undefined}>
+      <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
+      <span className="nav-label">{label}</span>
+      {badge > 0 && <span className="nav-badge" aria-hidden="true">{badge > 99 ? "99+" : badge}</span>}
     </NavLink>
   );
 }
 
-const SECTION_LABELS = {
-  dashboard: "Dashboard",
-  projects: "Project register",
-  "risk-queue": "Risk review queue",
-  investigations: "Investigations",
-  evidence: "Evidence",
-  ingestion: "Data ingestion",
-  audit: "Audit trail",
-  admin: "Administration",
-  users: "Users & access",
-};
+const SECTION_KEYS = { home: "home", dashboard: "dashboard", projects: "projects", "risk-queue": "riskQueue", investigations: "investigations", evidence: "evidence",
+  ingestion: "ingestion", audit: "audit", users: "users", help: "help", map: "map", admin: "administration" };
+const DETAIL_LABELS = { projects: "Project", investigations: "Investigation", ingestion: "Import batch" };
 
-function useCrumbs() {
-  const { pathname } = useLocation();
+function routeInfo(pathname, t, detailTitle) {
   const parts = pathname.split("/").filter(Boolean);
-  const items = [{ label: "Workspace", to: "/" }];
+  const crumbs = [{ label: t("breadcrumbHome"), to: "/home" }];
   let acc = "";
   parts.forEach((p, i) => {
     acc += `/${p}`;
-    const known = SECTION_LABELS[p];
-    const label = known || (p.length > 14 ? `${p.slice(0, 8)}…` : p);
-    // "admin" has no page of its own; link only real destinations
-    items.push({ label, to: p === "admin" && i === 0 ? undefined : acc });
+    if (p === "home") return;
+    const key = SECTION_KEYS[p];
+    let label = key ? t(key) : null;
+    if (!label) label = i === 1 && DETAIL_LABELS[parts[0]] ? (detailTitle || DETAIL_LABELS[parts[0]]) : (p.length > 14 ? `${p.slice(0, 8)}…` : p);
+    crumbs.push({ label, to: p === "admin" && i === 0 ? undefined : acc });
   });
-  return items;
+  if (crumbs.length === 1) crumbs[0] = { label: t("breadcrumbHome") };
+  return { crumbs, title: crumbs[crumbs.length - 1].label };
 }
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export default function Layout() {
   const { me } = useMe();
   const can = useCan();
-  const crumbs = useCrumbs();
+  const { t } = useLang();
   const { pathname } = useLocation();
+  const isDrawer = useIsDrawer();
+  const attention = useAttention();
   const [navOpen, setNavOpen] = useState(false);
+  const [rail, setRail] = useState(() => { try { return window.localStorage.getItem(RAIL_KEY) === "1"; } catch { return false; } });
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [rolesOpen, setRolesOpen] = useState(false);
+  const [announce, setAnnounce] = useState("");
+  const toggleRef = useRef(null);
+  const closeRef = useRef(null);
+  const asideRef = useRef(null);
+  const wasOpen = useRef(false);
+  const first = useRef(true);
+  const seg = pathname.split("/").filter(Boolean);
+  const detailPath = seg[0] === "projects" && seg[1] && can("project.view") ? `/projects/${seg[1]}` : null;
+  const detail = useFetch(detailPath, {}, { enabled: Boolean(detailPath) });
+  const { crumbs, title } = routeInfo(pathname, t, detail.data?.title);
+  const railOn = rail && !isDrawer;
 
+  const toggleRail = () => setRail((r) => { const n = !r; try { window.localStorage.setItem(RAIL_KEY, n ? "1" : "0"); } catch { /* ignore */ } return n; });
+
+  // close drawer on navigation or when growing past the breakpoint
   useEffect(() => { setNavOpen(false); }, [pathname]);
+  useEffect(() => { if (!isDrawer) setNavOpen(false); }, [isDrawer]);
+
+  // drawer: focus close button on open, return focus to hamburger on close, Esc + focus trap
+  useEffect(() => {
+    if (navOpen && isDrawer) { wasOpen.current = true; closeRef.current?.focus(); }
+    else if (wasOpen.current) { wasOpen.current = false; if (isDrawer) toggleRef.current?.focus(); }
+  }, [navOpen, isDrawer]);
   useEffect(() => {
     if (!navOpen) return undefined;
-    const onKey = (e) => { if (e.key === "Escape") setNavOpen(false); };
+    const onKey = (e) => {
+      if (e.key === "Escape") { setNavOpen(false); return; }
+      if (e.key !== "Tab" || !asideRef.current) return;
+      const els = Array.from(asideRef.current.querySelectorAll(FOCUSABLE));
+      if (!els.length) return;
+      const a = els[0]; const z = els[els.length - 1];
+      if (!asideRef.current.contains(document.activeElement)) { e.preventDefault(); a.focus(); }
+      else if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
+      else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [navOpen]);
 
+  // document title, route announcement and focus to the main heading on route change
+  useEffect(() => {
+    document.title = `${title} · MPLADS Risk Intelligence`;
+    setAnnounce(`${t("navigated")} ${title}`);
+    if (first.current) { first.current = false; return undefined; }
+    let tries = 0; let timer;
+    const focusHeading = () => {
+      const main = document.getElementById("main-content");
+      if (!main) return;
+      const h = main.querySelector("h1");
+      if (!h && tries++ < 8) { timer = setTimeout(focusHeading, 150); return; }
+      const el = h || main;
+      if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+      el.focus({ preventScroll: true });
+    };
+    timer = setTimeout(focusHeading, 80);
+    return () => clearTimeout(timer);
+  }, [pathname, title, t]);
+
+  // global shortcuts: Ctrl/Cmd+K and "/" search, "?" shortcuts
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || "").toLowerCase();
+      const typing = ["input", "textarea", "select"].includes(tag) || e.target?.isContentEditable;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPaletteOpen(true); return; }
+      if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      if (e.key === "/") { e.preventDefault(); setPaletteOpen(true); }
+      else if (e.key === "?") { e.preventDefault(); setShortcutsOpen(true); }
+    };
+    const openShortcuts = () => setShortcutsOpen(true);
+    const openRoles = () => setRolesOpen(true);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("mplads:shortcuts", openShortcuts);
+    window.addEventListener("mplads:roles", openRoles);
+    return () => { document.removeEventListener("keydown", onKey); window.removeEventListener("mplads:shortcuts", openShortcuts); window.removeEventListener("mplads:roles", openRoles); };
+  }, []);
+
+  const skip = useCallback((e) => {
+    e.preventDefault();
+    const main = document.getElementById("main-content");
+    if (main) { main.setAttribute("tabindex", "-1"); main.focus(); }
+  }, []);
+
+  const anyView = can("dashboard.view") || can("project.view") || can("audit.view");
   const groups = [
-    { label: "Overview", items: [
-      can("dashboard.view") && { to: "/dashboard", icon: LayoutDashboard, label: "Dashboard", testId: "nav-dashboard" },
+    { label: t("overview"), items: [
+      anyView && { to: "/home", icon: House, label: t("home"), testId: "nav-home" },
+      can("dashboard.view") && { to: "/dashboard", icon: LayoutDashboard, label: t("dashboard"), testId: "nav-dashboard" },
     ] },
-    { label: "Work", items: [
-      can("project.view") && { to: "/projects", icon: FolderKanban, label: "Project register", testId: "nav-projects" },
-      can("ingestion.upload") && { to: "/ingestion", icon: FileSpreadsheet, label: "Data ingestion", testId: "nav-ingestion" },
+    { label: t("work"), items: [
+      can("project.view") && { to: "/projects", icon: FolderKanban, label: t("projects"), testId: "nav-projects" },
+      can("ingestion.upload") && { to: "/ingestion", icon: FileSpreadsheet, label: t("ingestion"), testId: "nav-ingestion" },
     ] },
-    { label: "Intelligence", items: [
-      (can("risk.view") || can("risk.run")) && { to: "/risk-queue", icon: ListOrdered, label: "Risk review queue", testId: "nav-risk-queue" },
-      can("investigation.view") && { to: "/investigations", icon: SearchCheck, label: "Investigations", testId: "nav-investigations" },
-      can("evidence.view") && { to: "/evidence", icon: FileCheck2, label: "Evidence", testId: "nav-evidence" },
+    { label: t("intelligence"), items: [
+      (can("risk.view") || can("risk.run")) && { to: "/risk-queue", icon: ListOrdered, label: t("riskQueue"), testId: "nav-risk-queue", badge: attention.high },
+      (can("dashboard.view") || can("risk.view")) && { to: "/map", icon: MapIcon, label: t("map"), testId: "nav-map" },
+      can("investigation.view") && { to: "/investigations", icon: SearchCheck, label: t("investigations"), testId: "nav-investigations" },
+      can("evidence.view") && { to: "/evidence", icon: FileCheck2, label: t("evidence"), testId: "nav-evidence" },
     ] },
-    { label: "Administration", items: [
-      can("audit.view") && { to: "/audit", icon: ScrollText, label: "Audit trail", testId: "nav-audit" },
-      can("users.manage") && { to: "/admin/users", icon: Users, label: "Users & access", testId: "nav-admin-users" },
+    { label: t("administration"), items: [
+      can("audit.view") && { to: "/audit", icon: ScrollText, label: t("audit"), testId: "nav-audit" },
+      can("users.manage") && { to: "/admin/users", icon: Users, label: t("users"), testId: "nav-admin-users" },
     ] },
+    { label: t("help"), items: [{ to: "/help", icon: LifeBuoy, label: t("help"), testId: "nav-help" }] },
   ].map((g) => ({ ...g, items: g.items.filter(Boolean) })).filter((g) => g.items.length > 0);
+  const pages = groups.flatMap((g) => g.items);
 
   return (
-    <div className={`shell${navOpen ? " nav-open" : ""}`}>
+    <div className={`shell${navOpen ? " nav-open" : ""}${railOn ? " rail" : ""}`}>
+      <a href="#main-content" className="skip-link" onClick={skip} data-testid="skip-link">{t("skip")}</a>
       <SyntheticBanner />
       <div className="shell-body">
-        <aside className="sidebar" data-testid="sidebar" id="app-sidebar" aria-label="Primary">
-          <button type="button" className="icon-btn sm sidebar-close" aria-label="Close navigation" onClick={() => setNavOpen(false)}>
-            <X size={14} aria-hidden="true" />
-          </button>
+        <aside className="sidebar" ref={asideRef} data-testid="sidebar" id="app-sidebar" aria-label={t("primary")}>
           <div className="brand">
-            <BrandMark size={40} />
-            <div>
-              <div className="brand-name">MPLADS Risk Intelligence</div>
-              <div className="brand-sub">Audit-triage workspace</div>
-            </div>
+            <NavLink to="/home" className="brand-home" aria-label="MPLADS Risk Intelligence — go to Home" data-testid="brand-home">
+              <BrandMark size={railOn ? 36 : 40} />
+              <div className="brand-text">
+                <div className="brand-name">MPLADS Risk Intelligence</div>
+                <div className="brand-sub">{t("brandSub")}</div>
+              </div>
+            </NavLink>
+            {isDrawer && (
+              <button type="button" ref={closeRef} className="drawer-close" aria-label={t("closeNav")} onClick={() => setNavOpen(false)} data-testid="nav-close">
+                <X size={20} aria-hidden="true" />
+              </button>
+            )}
           </div>
           <nav className="nav" aria-label="Main">
             {groups.map((g) => (
               <div className="nav-group" key={g.label} role="group" aria-label={g.label}>
-                <div className="nav-group-label">{g.label}</div>
-                {g.items.map((it) => <NavItem key={it.to} {...it} />)}
+                <div className="nav-group-label" aria-hidden="true">{g.label}</div>
+                {g.items.map((it) => <NavItem key={it.to} {...it} rail={railOn} />)}
               </div>
             ))}
           </nav>
           <div className="sidebar-foot">
-            <strong>Decision support only</strong>
-            A risk signal is a prompt for human verification, never a finding.
+            <div className="sidebar-note">
+              <strong><ShieldCheck size={13} aria-hidden="true" /> {t("decisionOnly")}</strong>
+              <span className="note-body">{t("decisionNote")}</span>
+            </div>
+            {!isDrawer && (
+              <button type="button" className="rail-toggle" onClick={toggleRail} aria-pressed={rail} aria-label={rail ? t("expand") : t("collapse")}
+                title={rail ? t("expand") : t("collapse")} data-testid="rail-toggle">
+                {rail ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
+                <span className="nav-label">{t("collapse")}</span>
+              </button>
+            )}
           </div>
         </aside>
-        <button type="button" className="sidebar-scrim" aria-label="Close navigation" tabIndex={-1} onClick={() => setNavOpen(false)} />
+        <button type="button" className="sidebar-scrim" aria-label={t("closeNav")} tabIndex={-1} onClick={() => setNavOpen(false)} />
         <div className="content-col">
           <header className="topbar" data-testid="topbar">
-            <button type="button" className="icon-btn topbar-menu" aria-label="Open navigation" aria-controls="app-sidebar" aria-expanded={navOpen}
-              onClick={() => setNavOpen(true)} data-testid="nav-toggle">
-              <Menu size={18} aria-hidden="true" />
-            </button>
+            {isDrawer && (
+              <button type="button" ref={toggleRef} className="icon-btn topbar-menu tb-btn" aria-label={t("openNav")} aria-controls="app-sidebar" aria-expanded={navOpen}
+                onClick={() => setNavOpen(true)} data-testid="nav-toggle">
+                <Menu size={20} aria-hidden="true" />
+              </button>
+            )}
             <div className="topbar-crumbs"><Breadcrumbs items={crumbs} /></div>
-            <div className="who" data-testid="current-user-info">
-              <div className="who-text">
-                <div className="who-name">{me?.display_name || me?.email}</div>
-                <div className="who-role" data-testid="current-user-role">{ROLE_LABELS[me?.role] || "No role assigned"}</div>
-              </div>
-              {process.env.REACT_APP_UI_PREVIEW === "true" ? <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: "50%", background: "var(--accent, #9a3b2e)", display: "inline-block" }} /> : <UserButton />}
-            </div>
+            <SearchButton onClick={() => setPaletteOpen(true)} />
+            <LangToggle className="tb-lang" />
+            <HelpButton />
+            <NotificationsBell attention={attention} />
+            <ProfileMenu me={me} onShortcuts={() => setShortcutsOpen(true)} />
           </header>
-          <main className="main" data-testid="main-content"><Suspense fallback={<div className="route-loading" aria-busy="true"><Spinner label="Loading page" /></div>}><Outlet /></Suspense></main>
+          <main className="main" id="main-content" data-testid="main-content">
+            <Suspense fallback={<div className="route-loading" aria-busy="true"><Spinner label="Loading page" /></div>}><Outlet /></Suspense>
+          </main>
+          <AppFooter />
         </div>
       </div>
-      <AppFooter />
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announce}</div>
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} pages={pages} />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <RolesModal open={rolesOpen} onClose={() => setRolesOpen(false)} />
     </div>
   );
 }

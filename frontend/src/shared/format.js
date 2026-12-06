@@ -29,6 +29,21 @@ export function formatINR(v, { full = false, digits = 1 } = {}) {
   return `${sign}₹${INR_FULL.format(abs)}`;
 }
 
+/**
+ * Compact Indian notation for KPI tiles: 46450000 -> "₹4.65 Cr", 1250000 -> "₹12.5 L", 9500 -> "₹9,500".
+ * Trailing zeros are trimmed. Missing stays "-" (never zero). Use formatINRFull() for the title/aria-label.
+ */
+export function formatINRCompact(v, { digits = 2 } = {}) {
+  const n = toNumber(v);
+  if (n === null) return DASH;
+  const abs = Math.abs(n);
+  const sign = n < 0 ? "-" : "";
+  const trim = (x) => String(Number(x.toFixed(digits)));
+  if (abs >= 1e7) return `${sign}₹${trim(abs / 1e7)} Cr`;
+  if (abs >= 1e5) return `${sign}₹${trim(abs / 1e5)} L`;
+  return `${sign}₹${INR_FULL.format(abs)}`;
+}
+
 /** Ratio (0.42) or percent (42) to "42%". Default expects a ratio; pass {ratio:false} for percent values. */
 export function formatPercent(v, { ratio = true, digits = 0 } = {}) {
   const n = toNumber(v);
