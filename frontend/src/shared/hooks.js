@@ -150,8 +150,14 @@ export function useFetch(path, params, { enabled = true } = {}) {
       cancelled = true;
       e.subs -= 1;
       if (e.subs <= 0 && !e.keep) {
-        e.ctrl.abort();
-        if (inflight.get(key) === e) inflight.delete(key);
+        // Abort on the next tick, not synchronously: an immediate re-subscribe (React StrictMode's dev double
+        // effect, or a param flip back) then reuses this in-flight request instead of cancelling + re-issuing it.
+        setTimeout(() => {
+          if (e.subs <= 0 && !e.keep && inflight.get(key) === e) {
+            e.ctrl.abort();
+            inflight.delete(key);
+          }
+        }, 0);
       }
     };
   }, [api, key, tick]);
