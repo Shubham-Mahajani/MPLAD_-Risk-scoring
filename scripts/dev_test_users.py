@@ -1,5 +1,9 @@
 """Dev/test helper: creates Clerk test users (+clerk_test emails), assigns app roles in the DB, prints tokens.
-Usage: python scripts/dev_test_users.py [--tickets]. Never use in production."""
+Usage: python scripts/dev_test_users.py [--tickets] [--dry-run]. Never use in production.
+
+Legacy test users (pre-rename emails, see LEGACY_EMAILS) are migrated first: renamed in place to their new email when
+the new one is free, otherwise retired (renamed to retired.<new email>, deactivated) so no old name survives and audit
+foreign keys stay intact. --dry-run only performs reads and prints the plan."""
 import json
 import os
 import sys
@@ -22,7 +26,7 @@ from app.features.auth.models import User  # noqa: E402
 from app.features.project_management.models import ImplementingAgency, Jurisdiction  # noqa: E402
 from app.shared.enums import Role  # noqa: E402
 
-SK = os.environ["CLERK_SECRET_KEY"]
+SK = os.environ.get("CLERK_SECRET_KEY", "")
 TEST_USERS = [
     ("admin+clerk_test@example.com", Role.PLATFORM_ADMIN, [], None),
     ("auditor.panchganga+clerk_test@example.com", Role.DISTRICT_AUDITOR, ["Panchgangapur District"], None),
@@ -34,25 +38,91 @@ TEST_USERS = [
     ("pending+clerk_test@example.com", None, [], None),
 ]
 
+# Pre-rename email -> current email in TEST_USERS.
+LEGACY_EMAILS = {
+    "auditor.kestrel+clerk_test@example.com": "auditor.panchganga+clerk_test@example.com",
+    "authority.kestrel+clerk_test@example.com": "authority.panchganga+clerk_test@example.com",
+    "auditor.northbrook+clerk_test@example.com": "auditor.malnad+clerk_test@example.com",
+    "ia.kestrel1+clerk_test@example.com": "ia.panchganga1+clerk_test@example.com",
+    "ia.kestrel2+clerk_test@example.com": "ia.panchganga2+clerk_test@example.com",
+    "mp.kestrel+clerk_test@example.com": "mp.panchganga+clerk_test@example.com",
+}
+
+
+def plan_legacy_renames(legacy_emails, existing_emails):
+    """Pure. legacy_emails: {old: new}; existing_emails: emails currently present in Clerk.
+    Returns [(old, target_email, action)] for legacy users that exist; action is "rename" (new email free, user keeps
+    its history under the new name) or "retire" (new email already taken: old user becomes retired.<new>, inactive)."""
+    existing = {e.lower() for e in existing_emails}
+    plan = []
+    for old, new in legacy_emails.items():
+        if old.lower() not in existing:
+            continue
+        plan.append((old, new, "retire") if new.lower() in existing else (old, new, "rename"))
+    return plan
+
+
+def retired_email(new_email):
+    return "retired." + new_email
+
+
+def clerk_find(email):
+    found = bapi("/users?" + urllib.parse.urlencode({"email_address": email}), method="GET")
+    return found[0] if found else None
+
+
+def apply_legacy_renames(db, dry_run):
+    """Clerk: create the new address (verified, primary) then delete the old one. DB: update email/display_name
+    (and deactivate when retiring). DB matching is by auth_provider_user_id, so sign-in is unaffected."""
+    users = {old: clerk_find(old) for old in LEGACY_EMAILS}
+    existing = [old for old, u in users.items() if u] + [new for new in LEGACY_EMAILS.values() if clerk_find(new)]
+    plan = plan_legacy_renames(LEGACY_EMAILS, existing)
+    for old, new, action in plan:
+        target = new if action == "rename" else retired_email(new)
+        print(f"{'PLAN' if dry_run else 'DO  '} {action}: {old} -> {target}")
+        if dry_run:
+            continue
+        cu = users[old]
+        bapi("/email_addresses", {"user_id": cu["id"], "email_address": target, "verified": True, "primary": True})
+        for e in cu["email_addresses"]:
+            if e["email_address"].lower() == old.lower():
+                bapi(f"/email_addresses/{e['id']}", method="DELETE")
+        row = db.scalar(select(User).where(User.auth_provider_user_id == cu["id"]))
+        if row is not None:
+            row.email, row.display_name = target, target.split("+")[0]
+            if action == "retire":
+                row.is_active = False
+            db.commit()
+    if not plan:
+        print("No legacy test users to migrate.")
+    return plan
+
 
 def bapi(path, body=None, method="POST"):
     req = urllib.request.Request("https://api.clerk.com/v1" + path, method=method,
                                  data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Authorization": "Bearer " + SK, "Content-Type": "application/json",
                                           "User-Agent": "mplads-dev-test"})
-    return json.load(urllib.request.urlopen(req))
+    with urllib.request.urlopen(req) as r:
+        body = r.read()
+    return json.loads(body) if body else {}
 
 
 def clerk_user(email):
-    found = bapi("/users?" + urllib.parse.urlencode({"email_address": email}), method="GET")
+    found = clerk_find(email)
     if found:
-        return found[0]
+        return found
     return bapi("/users", {"email_address": [email], "password": os.environ["DEV_TEST_USER_PASSWORD"], "skip_password_checks": True})
 
 
 def main():
     out = {}
+    dry_run = "--dry-run" in sys.argv
     with SessionLocal() as db:
+        apply_legacy_renames(db, dry_run)
+        if dry_run:
+            print("Dry run: no changes made.")
+            return
         for email, role, jur_names, agency_src in TEST_USERS:
             cu = clerk_user(email)
             u = db.scalar(select(User).where(User.auth_provider_user_id == cu["id"]))

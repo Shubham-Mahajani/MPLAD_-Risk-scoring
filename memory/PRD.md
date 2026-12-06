@@ -2,7 +2,7 @@
 
 ## Original problem
 Lead-architect task on an existing docs-only repo (`mplads-risk-intelligence-docs/`): inspect and report, then build the approved plan.
-Approved plan: Phase 1 "Foundation, data and access". It uses a FastAPI modular monolith, React, PostgreSQL only (no MongoDB) and Emergent-managed Clerk Google sign-in. Role and scope live in the app DB and are enforced server-side. The bootstrap admin is gururajpanse@gmail.com.
+Approved plan: Phase 1 "Foundation, data and access". It uses a FastAPI modular monolith, React, PostgreSQL only (no MongoDB) and Emergent-managed Clerk Google sign-in. Role and scope live in the app DB and are enforced server-side. The bootstrap admin is the address set in `ADMIN_EMAIL` (backend/.env, never committed).
 
 ## Personas
 District Auditor, District Authority, Implementing Agency, MP Office, Platform Administrator. Team: project lead (integration owner, risk_analysis), Swarup (frontend/dashboard/ingestion UI), Shubham (evidence/AI/reporting).

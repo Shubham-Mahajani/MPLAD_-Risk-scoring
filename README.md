@@ -176,7 +176,7 @@ Commands: `cd backend && pytest -q tests/unit` and `pytest -q tests/integration`
 ## Security and privacy
 
 - No secrets in the repository; `.env`, keys, dumps and `uploads/` are git-ignored.
-- **Caution:** tracked `memory/test_credentials.md` contains a real person's email and a local dev connection string; redact it before making the repository public.
+- The bootstrap-admin email and local dev DB password live only in `backend/.env` (`ADMIN_EMAIL`, `DATABASE_URL`, `MPLADS_DEV_DB_PASSWORD`); `memory/test_credentials.md` holds placeholders. A `.gitleaks.toml` is provided for pre-commit scanning. Earlier commits may still contain the removed values (history not rewritten).
 - Clerk JWTs are verified (RS256, JWKS), but audience and authorized-party claims are not checked.
 - Scope is enforced in SQL; row-level security is enabled with no policies, so direct Supabase API access is denied.
 - Uploads: extension allow-lists, size limit, magic-byte checks, no formula evaluation or macros, SHA-256 on originals, opaque storage keys.
