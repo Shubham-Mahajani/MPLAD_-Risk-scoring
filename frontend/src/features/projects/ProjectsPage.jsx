@@ -3,33 +3,43 @@ import { Link, useNavigate } from "react-router-dom";
 import { Plus, RotateCcw, Search } from "lucide-react";
 import { invalidate, useDebounced, useFetch, usePrefetch, useUrlFilters } from "../../shared/hooks";
 import {
-  DataTable, Empty, ErrorNote, FilterBar, FormField, Modal, Money, PageHeader, Pager, Skeleton, StatusPill, Tag, TopProgress,
-} from "../../shared/ui";
+  DataTable, Empty, ErrorNote, FilterBar, FormField, Modal, MoneyCompact, PageHeader, Pager, Skeleton, StatusPill, TopProgress, Select } from "../../shared/ui";
 import { useCan, useMe, scopeIds } from "../../app/MeContext";
 import { useLang } from "../../app/lang";
 import { labelProjectStatus } from "../../shared/constants";
-import { PROJECT_STATUSES } from "./statuses";
+import { PROJECT_STATUSES, shortAgencyName } from "./statuses";
 import RecommendationForm from "./RecommendationForm";
 import "./projects.css";
 
 // Filter-option facets (districts, categories, agencies): fetched once per user per session on the first /projects request.
 const facetsMemo = { userId: null, data: null };
 
+// Column widths (percent; table-layout is fixed so these are the truth). Title is the row-height driver.
+const FULL_COLS = [{ width: "11%" }, { width: "26%" }, { width: "12%" }, { width: "10%" }, { width: "10%", align: "right" }, { width: "15%" }, { width: "16%" }];
+const RESTRICTED_COLS = [{ width: "14%" }, { width: "36%" }, { width: "16%" }, { width: "15%" }, { width: "19%" }];
+
 const INITIAL = { q: "", district_id: "", project_status: "", category: "", page: 1 };
 
-const ProjectRow = memo(function ProjectRow({ p, restricted, onPrefetch, lang, t }) {
+const ProjectRow = memo(function ProjectRow({ p, restricted, onPrefetch, onOpen, lang, t }) {
+  const agencyFull = p.implementing_agency_name;
   return (
-    <tr data-testid={`project-row-${p.source_project_id}`}>
-      <td className="mono small">{p.source_project_id}</td>
+    <tr className="proj-row" data-testid={`project-row-${p.source_project_id}`} onClick={(e) => { if (!e.target.closest("a, button, abbr")) onOpen(p.id); }}>
+      <td className="mono small proj-col-id">{p.source_project_id}</td>
       <td className="proj-title-cell">
-        <Link to={`/projects/${p.id}`} className="row-link" onMouseEnter={() => onPrefetch(p.id)} onFocus={() => onPrefetch(p.id)} data-testid={`project-link-${p.source_project_id}`}>{p.title}</Link>
-        {p.is_synthetic && <> <Tag tone="warn">{t("projTagSynthetic")}</Tag></>}
+        <Link to={`/projects/${p.id}`} className="row-link proj-title-link" title={p.title} onMouseEnter={() => onPrefetch(p.id)} onFocus={() => onPrefetch(p.id)} data-testid={`project-link-${p.source_project_id}`}>{p.title}</Link>
+        {p.category && <span className="proj-title-sub">{p.category}</span>}
       </td>
-      <td>{p.district_name}</td>
-      <td>{p.category || <span className="muted">—</span>}</td>
-      {!restricted && <td className="right"><Money value={p.sanctioned_amount} /></td>}
-      <td><StatusPill status={p.project_status}>{labelProjectStatus(p.project_status, lang)}</StatusPill></td>
-      {!restricted && <td>{p.implementing_agency_name || <span className="muted">{t("projUnassigned")}</span>}</td>}
+      <td className="proj-ellipsis" title={p.district_name}>{p.district_name}</td>
+      <td className="proj-ellipsis proj-col-cat" title={p.category || undefined}>{p.category || <span className="muted">—</span>}</td>
+      {!restricted && <td className="right proj-col-amt"><MoneyCompact value={p.sanctioned_amount} /></td>}
+      <td className="proj-col-status"><StatusPill status={p.project_status}>{labelProjectStatus(p.project_status, lang)}</StatusPill></td>
+      {!restricted && (
+        <td className="proj-col-agency">
+          {agencyFull
+            ? <span className="proj-clamp2" title={agencyFull} aria-label={agencyFull}>{shortAgencyName(agencyFull)}</span>
+            : <span className="muted proj-unassigned">{t("projUnassigned")}</span>}
+        </td>
+      )}
     </tr>
   );
 });
@@ -45,6 +55,7 @@ export default function ProjectsPage() {
   const [agency, setAgency] = useState("");
   const [showForm, setShowForm] = useState(false);
   const prefetch = usePrefetch();
+  const onOpen = useCallback((id) => navigate(`/projects/${id}`), [navigate]);
   const onPrefetch = useCallback((id) => prefetch(`/projects/${id}`), [prefetch]);
 
   const [wantFacets] = useState(() => !restricted && !(facetsMemo.userId === me.id && facetsMemo.data));
@@ -107,31 +118,31 @@ export default function ProjectsPage() {
           </div>
         </div>
         <FormField label={t("projDistrictFilter")} htmlFor="proj-district">
-          <select id="proj-district" value={filters.district_id} onChange={set("district_id")} data-testid="project-district-filter">
+          <Select id="proj-district" value={filters.district_id} onChange={set("district_id")} data-testid="project-district-filter">
             <option value="">{isAgency ? t("projAllMyDistricts") : t("projAllPermitted")}</option>
             {districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
+          </Select>
         </FormField>
         <FormField label={t("projStatusFilter")} htmlFor="proj-status">
-          <select id="proj-status" value={filters.project_status} onChange={set("project_status")} data-testid="project-status-filter">
+          <Select id="proj-status" value={filters.project_status} onChange={set("project_status")} data-testid="project-status-filter">
             <option value="">{t("projAnyStatus")}</option>
             {PROJECT_STATUSES.map((s) => <option key={s} value={s}>{labelProjectStatus(s, lang)}</option>)}
-          </select>
+          </Select>
         </FormField>
         {(!restricted || filters.category) && (
           <FormField label={t("projCategoryFilter")} htmlFor="proj-category">
-            <select id="proj-category" value={filters.category} onChange={set("category")} data-testid="project-category-filter">
+            <Select id="proj-category" value={filters.category} onChange={set("category")} data-testid="project-category-filter">
               <option value="">{t("projAnyCategory")}</option>
               {(categories.includes(filters.category) || !filters.category ? categories : [...categories, filters.category]).map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
+            </Select>
           </FormField>
         )}
         {!restricted && agencies.length > 0 && (
           <FormField label={t("projAgencyFilter")} htmlFor="proj-agency">
-            <select id="proj-agency" value={agency} onChange={(e) => setAgency(e.target.value)} data-testid="project-agency-filter">
+            <Select id="proj-agency" value={agency} onChange={(e) => setAgency(e.target.value)} data-testid="project-agency-filter">
               <option value="">{t("projAnyAgency")}</option>
               {agencies.map((a) => <option key={a} value={a}>{a}</option>)}
-            </select>
+            </Select>
           </FormField>
         )}
       </FilterBar>
@@ -150,17 +161,17 @@ export default function ProjectsPage() {
       {result && rows.length > 0 && (
         <>
           <div className="proj-list-meta"><span>{t("projCountInScope", { n: result.meta.total, unit: t(result.meta.total === 1 ? "mapProjectSingle" : "mapProjectPlural") })}</span></div>
-          <DataTable caption={t("projTableCaption")} testId="projects-table-wrap">
+          <DataTable caption={t("projTableCaption")} testId="projects-table-wrap" className="proj-table" sticky columns={restricted ? RESTRICTED_COLS : FULL_COLS}>
             <thead>
               <tr>
-                <th>{t("projColSourceId")}</th><th>{t("projColTitle")}</th><th>{t("projColDistrict")}</th><th>{t("projColCategory")}</th>
+                <th>{t("projColSourceId")}</th><th>{t("projColTitle")}</th><th>{t("projColDistrict")}</th><th className="proj-col-cat">{t("projColCategory")}</th>
                 {!restricted && <th className="right">{t("projColSanctioned")}</th>}
                 <th>{t("projColStatus")}</th>
-                {!restricted && <th>{t("projColAgency")}</th>}
+                {!restricted && <th title={t("projColAgency")}>{t("projColAgencyShort")}</th>}
               </tr>
             </thead>
             <tbody data-testid="projects-table">
-              {rows.map((p) => <ProjectRow key={p.id} p={p} restricted={restricted} onPrefetch={onPrefetch} lang={lang} t={t} />)}
+              {rows.map((p) => <ProjectRow key={p.id} p={p} restricted={restricted} onPrefetch={onPrefetch} onOpen={onOpen} lang={lang} t={t} />)}
             </tbody>
           </DataTable>
         </>

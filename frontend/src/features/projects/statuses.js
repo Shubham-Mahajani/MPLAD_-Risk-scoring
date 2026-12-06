@@ -40,3 +40,8 @@ export function lifecycleIndex(status) {
   if (status === "REJECTED") return 2;
   return LIFECYCLE_STEPS.indexOf(status); // ON_HOLD / CANCELLED -> -1
 }
+
+/** Display-only: drop a trailing "(synthetic)" parenthetical from an agency name; the full name stays in title/aria. */
+export function shortAgencyName(name) {
+  return String(name || "").replace(/\s*\(synthetic\)\s*$/i, "").trim() || String(name || "");
+}

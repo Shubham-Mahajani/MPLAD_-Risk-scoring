@@ -63,7 +63,7 @@
 .sb-table th.right, .sb-table td.right { text-align: right; }
 .sb-table tfoot th, .sb-table tfoot td { border-top: 2px solid var(--line); font-weight: 700; }
 
-.cp { display: grid; gap: var(--sp-2); }
+.covp { display: grid; gap: var(--sp-2); }
 .cp-row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .cp-pips { display: inline-flex; gap: 3px; }
 .cp-pip { display: inline-block; width: 22px; height: 12px; border-radius: 3px; border: 1px solid var(--ink-2); box-sizing: border-box; }
@@ -85,3 +85,29 @@
 .ps-marker { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
 @media (forced-colors: active) { .cp-filled { background: CanvasText; } }
 @media (max-width: 480px) { .sb { padding: var(--sp-3); } .sb-sentence { font-size: var(--fs-md); } }
+
+/* ---- score | coverage card: no clipping, equal weight, top-aligned ---- */
+.rp-head.assessment-summary { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(280px, 1.4fr); gap: var(--sp-4); align-items: stretch; height: auto; max-height: none; overflow: visible; }
+.rp-head > div { height: auto; min-height: 0; overflow: visible; margin: 0; }
+.rp-head > div > .kicker { margin: 0 0 var(--sp-2); }
+.rp-head > div:first-child, .rp-cov { padding: var(--sp-4); background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--radius); }
+.rp-cov { display: flex; flex-direction: column; gap: 0; }
+.rp-cov .covp { display: flex; flex-direction: column; gap: var(--sp-3); height: auto; overflow: visible; }
+.rp-cov .covp > * { flex: 0 0 auto; margin: 0; }
+.rp-cov .cp-legend { gap: var(--sp-2) var(--sp-4); }
+.rp-cov .progress { gap: 6px; flex: 0 0 auto; height: auto; overflow: visible; }
+.rp-cov .progress-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3); flex-wrap: wrap; }
+.rp-cov .progress-track { height: 10px; min-height: 10px; flex: 0 0 10px; background: var(--paper-3); border: 1px solid var(--line-soft); box-sizing: content-box; overflow: hidden; }
+.rp-cov .progress-fill { height: 100%; min-height: 10px; }
+@media (max-width: 1100px) { .rp-head.assessment-summary { grid-template-columns: minmax(0, 1fr); } }
+/* neutralise the command-palette .cp shell style that collides with this component */
+.covp.cp { max-width: none; max-height: none; width: auto; background: transparent; box-shadow: none; border-radius: 0; overflow: visible; animation: none; }
+
+/* table-fit: ds.css .table td{overflow-wrap:anywhere} lets auto-layout squeeze columns to a few chars; break-word keeps min-content at the longest word. Ids/hashes may still break. */
+.drawer .table td,
+[data-testid="project-risk-section"] .table td,
+[data-testid="assessment-summary"] .table td { overflow-wrap: break-word; }
+.drawer .table td.mono, .drawer .table td .hash, .drawer .ev-fp,
+[data-testid="project-risk-section"] .table td.mono, [data-testid="project-risk-section"] .table td .hash, [data-testid="project-risk-section"] .ev-fp,
+[data-testid="assessment-summary"] .table td.mono, [data-testid="assessment-summary"] .table td .hash, [data-testid="assessment-summary"] .ev-fp { overflow-wrap: anywhere; }
+.drawer .table td .badge + .muted { display: inline; }
