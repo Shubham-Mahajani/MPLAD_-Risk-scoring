@@ -1,0 +1,42 @@
+{
+  "summary": "Ran a live E2E test on the public preview with real Clerk tokens and sign-in tickets. Backend: 17/17 live API tests passed (tests/e2e/test_iter4_stage2_live.py). They covered evidence upload, download and verify; the download filename with CR/LF and control characters, which is stripped so no header is injected; closed case evidence upload, which returns 409; investigation create and the project filter; the AI brief, where a concurrent call returns 409 (1.1s vs 201 at 11.8s) and a repeat within 15s returns the same generated_at; the PDF report; risk-queue CSV RBAC; audit chain verify RBAC; and the project lifecycle (feasibility, sanction, status CANCELLED, then a stale expected_version returning 409, with no 500s). UI checks, all verified: the Documents tab shows the documents table and the evidence panel; a DA uploaded a .txt, saw it in evidence-table, got MATCH from verify and downloaded the file. The auditor saw create-investigation-btn on the project, the case opened at /investigations/<id> and showed the prefilled assessment. The live AI brief took 10.9s and was labelled AI DRAFT; a second click returned the same draft, and the PDF downloaded. Risk-queue Export CSV downloaded; expanding a row showed Open investigation with project and assessment prefilled, and the case was created. The investigations project filter is a <select> (36 options) and filters correctly. Audit verify showed 'Chain intact: 362 events checked.', and the action filter and rows use the new labels in EN and HI. The district map loads, including in HI. RBAC in the UI holds: MP and IA see no export, verify or create buttons, and the pending user is shown awaiting-access. The main gaps are untranslated Stage-2 components in Hindi and one API inconsistency on withdrawn projects.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/v1/investigations", "issue": "The API accepts a case on a WITHDRAWN project. I created inv_7dd54be9caad47799135dafc1d0c4fc8 on withdrawn prj_7932bf4822524951a35b5c36d2134b6c and got 201. The UI hides the button for withdrawn projects, and evidence upload to such a case would return 404, because _resolve_target requires record_status ACTIVE. investigation.service.create uses get_visible_project with no ACTIVE check. Either reject with 409 or allow it on purpose, and then make evidence consistent."},
+      {"endpoint": "POST /api/v1/investigations/{id}/ai-brief", "issue": "The dedupe path still runs the whole build_context before it returns the cached draft, so the repeat click took about 3.8s in the UI. Also, the advisory xact lock and the open DB transaction are held for the whole 10s+ LLM call, so each brief in flight holds a pooled Supabase connection. Consider checking the dedupe early, by generated_at age, and releasing the transaction before the LLM call, for example with a session-level lock or a status flag."},
+      {"endpoint": "GET /api/v1/audit-events/verify", "issue": "A district-scoped auditor or DA verifies the global chain and sees the global event count (362), not a count for their own scope. This is fine for chain integrity, but the main agent should confirm it is intended. Each call also appends an AUDIT_CHAIN_VERIFIED event, and the work grows linearly with the chain."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Hindi i18n for Stage-2 components", "issue": "These stay English when हिन्दी is selected: EvidencePanel ('Evidence files', column headers, 'Download', 'Verify hash', 'Checking…', 'Not checked', 'File stored', 'Reference only', the SHA-256 note, form labels, 'Upload'); ExportQueueButton ('Export CSV' / 'Exporting…'); the CreateInvestigationButton modal ('Open investigation', 'Open an investigation', 'Case title', 'Reason for review', 'Assign the case to me', 'Open case'); and AiBriefPanel ('Generate draft', 'Regenerate draft', 'No draft generated yet.', the list titles). The audit page, the verify result and the map are translated.", "selector": "[data-testid=evidence-panel], [data-testid=export-queue-csv-btn], [data-testid=create-investigation-form], [data-testid=ai-brief-panel]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Project detail > Documents > Evidence upload form", "issues": ["The document date uses the native browser date input (mm/dd/yyyy) instead of the app's styled date picker.", "The native file input 'Choose File / No file chosen' is unstyled and does not match the app's button style."]},
+      {"screen": "Audit trail table", "issues": ["The # (sequence) column is too narrow, so 3-digit numbers wrap ('36' / '2'). Add white-space:nowrap or a min-width."]},
+      {"screen": "Risk queue expanded row", "issues": ["The create-investigation-btn is rendered as a sibling after queue-row-detail, inside tr.expand, not inside [data-testid=queue-row-detail] as the brief describes. It works; only the test selector differs."]},
+      {"screen": "Investigations filter / Create investigation project picker", "issues": ["The project list loads only /projects?page_size=100. A scope with more than 100 projects would silently lose options; consider a searchable async select."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/e2e/test_iter4_stage2_live.py", "/app/test_reports/pytest/iter4_live.xml"],
+  "action_items": [
+    "Translate the hardcoded English strings in EvidencePanel.jsx, ExportQueueButton.jsx, CreateInvestigationButton.jsx and AiBriefPanel.jsx into the lang dictionaries",
+    "Decide on investigations for WITHDRAWN projects: reject in investigation.service.create (409), or keep and align evidence _resolve_target",
+    "Optional: move the AI brief dedupe check before build_context, and avoid holding the DB transaction during the LLM call",
+    "Optional: nowrap on the audit # column; use a styled date picker and file input in the evidence form"
+  ],
+  "critical_code_review_comments": [
+    "The download_evidence control-character strip is correct: it drops ord<32 and 127, then builds an ASCII fallback plus an RFC 5987 filename*. Tested live with '\\r\\nX-Injected: 1\\x07' and no header was injected.",
+    "The pg_try_advisory_xact_lock in generate_brief is released by db.rollback() on the failure path and by commit on success; the AI_BRIEF_FAILED audit is recorded after the rollback. This is correct.",
+    "_active_project_for_update now locks only the projects row (select(Project.id).with_for_update()) and then refreshes. Lifecycle calls returned 200, and the stale version returned 409.",
+    "The investigation project_id filter on the backend works; the list shows only matching rows."
+  ],
+  "updated_files": ["/app/backend/tests/e2e/test_iter4_stage2_live.py"],
+  "success_rate": {"backend": "100% (17/17 live API tests)", "frontend": "~90% (all flows work; Hindi gaps in the Stage-2 components)"},
+  "seed_data_creation": "None. Test records created on the live Supabase data; none can be deleted because there are no delete endpoints. (1) Project prj_945c3328d7fb4c0dab2230311288a856 'TEST_iter4 lifecycle', now CANCELLED. (2) Investigations, all now CLOSED_ADMINISTRATIVELY: the API case 'TEST_iter4 case' on SYN-P-0028, inv_63513119e4b643f7b5dc4b7c41492d98, inv_33bbbbf009db4829854086a3e23160f6 and inv_7dd54be9caad47799135dafc1d0c4fc8 (on withdrawn SYN-P-0005). (3) Evidence: one .txt with a control-character filename on SYN-P-0028 from the API run, and evd_93faebe569404782adcab1be6965e8ab TEST_ui_evidence.txt on SYN-P-0024. (4) The related audit events, AI_BRIEF_GENERATED, REPORT_EXPORTED and AUDIT_CHAIN_VERIFIED.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Tickets are single-use: rerun `python scripts/dev_test_users.py --tickets` before each browser session, then open /sign-in?__clerk_ticket=... to land on /home. Run test_iter4_stage2_live.py with -p no:xdist -p no:randomly (it is order-dependent and takes about 80s because of the live LLM call). Tab test ids are tab-<id> (tab-documents). In the risk queue, the create button selector is 'tr.expand [data-testid=create-investigation-btn]'. The panchganga district now contains the former Kestrel synthetic projects (35 projects)."
+}

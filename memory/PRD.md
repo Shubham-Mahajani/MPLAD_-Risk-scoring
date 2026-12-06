@@ -47,3 +47,15 @@ District Auditor, District Authority, Implementing Agency, MP Office, Platform A
 - Frozen: enums (NoteType, StorageBackend, ProgressVerificationStatus), config (FILE_STORAGE_BUCKET, LOCAL_STORAGE_DIR, LLM_API_KEY, LLM_MODEL), 19 new RBAC permissions, migration 0005_phase2_3_foundation (investigations, notes, status history, price_indices, evidence/benchmark/project columns, RLS), empty routers mounted (dashboard, investigations, evidence, ai, reports), frontend route/nav shells, contracts/openapi.yaml v0.3.0 (28 agreed routes with x-owner swarup|shubham).
 - Verified: alembic upgrade/downgrade round-trip + zero model drift on local mplads_test, 48/48 unit+integration tests, yarn build OK.
 - Next: Stage 1 — Swarup (dashboard, lifecycle, payments/progress, risk configs, benchmarks, price indices); Shubham (investigations, evidence, AI brief, reports, audit verify).
+
+## 2026-12-06 — Readiness pass (iteration_4: backend 17/17 live, UI flows all pass)
+- Restored POSTGRES_PASSWORD secret; backend healthy on Supabase.
+- Hardening: Content-Disposition control-char strip; evidence upload to CLOSED case → 409; AI brief per-case try-lock (409 on concurrent), 15s dedupe, AI_BRIEF_FAILED audit; no case on WITHDRAWN project (409); fixed lifecycle FOR UPDATE outer-join 500.
+- UI wiring: Evidence panel + Open investigation on project detail; Export CSV + Open investigation in risk queue; Verify hash chain on Audit; project dropdown filter on Investigations; 13 new audit action labels EN/HI.
+- Redacted real admin email + local DB string from memory/test_credentials.md.
+- Tests: 126 unit+integration pass (local mplads_test), yarn build OK.
+## Remaining backlog
+- P1: Hindi strings in EvidencePanel, ExportQueueButton, CreateInvestigationButton modal, AiBriefPanel.
+- P1: before go-live set CORS_ORIGINS to live domain; S3 storage for evidence (local disk not persistent).
+- P2: AI brief holds DB txn during LLM call; project pickers capped at 100; styled date/file inputs.
+- Deferred features: evidence versioning, progress verification, real data connectors.

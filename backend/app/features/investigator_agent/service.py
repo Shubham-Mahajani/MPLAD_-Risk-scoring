@@ -4,6 +4,8 @@ import json
 import logging
 import os
 import re
+import threading
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -45,6 +47,18 @@ Respond with a single JSON object and nothing else:
   "evidence_ids": [string],
   "gaps": [string],
   "verification_questions": [string]}}"""
+
+
+DEDUPE_SECONDS = 15
+_IN_FLIGHT_LOCK = threading.Lock()
+_IN_FLIGHT: set[str] = set()
+
+
+def _age_seconds(iso: str | None) -> float:
+    try:
+        return (utcnow() - datetime.fromisoformat(iso)).total_seconds()
+    except (TypeError, ValueError):
+        return float("inf")
 
 
 def resolve_key() -> str | None:
@@ -214,27 +228,43 @@ def generate_brief(db: Session, user: User, investigation_id: str) -> dict:
     key = resolve_key()
     if not key:
         raise ApiError(503, "ANALYSIS_FAILED", "The AI assistant is not configured.")
-    ctx = build_context(db, user, inv)
-    input_hash = hashlib.sha256(json.dumps(ctx, sort_keys=True, default=jsonable).encode()).hexdigest()
-    prompt = build_prompt(ctx)
-    allowed = allowed_ids(ctx)
-    # Release the pooled DB connection for the (seconds-long) LLM call; nothing is pending (read-only so far) and
-    # expire_on_commit=False keeps `inv` usable. The session re-acquires a connection when we write the draft.
-    db.commit()
+    uid, iid = user.id, inv.id
+    with _IN_FLIGHT_LOCK:
+        if iid in _IN_FLIGHT:
+            raise ApiError(409, "CONFLICT", "An AI draft is already being generated for this case; please wait.")
+        _IN_FLIGHT.add(iid)
     try:
-        raw = call_llm(key, SYSTEM_PROMPT, prompt, f"brief_{inv.id}_{input_hash[:12]}")
-        draft, removed = ground(parse_output(raw), allowed)
-    except ApiError:
-        raise
-    except Exception as exc:
-        log.warning("AI brief failed for %s: %s", inv.id, type(exc).__name__, exc_info=True)
-        raise ApiError(503, "ANALYSIS_FAILED", "The AI assistant is unavailable; try again later.")
-    brief = {"label": LABEL, "generated_at": utcnow().isoformat(), "generated_by_user_id": user.id,
-             "model": config.LLM_MODEL, "input_hash": input_hash, **draft, "removed_citations": removed}
-    inv.ai_brief_draft = brief
-    district = ctx["project"]["district_id"]
-    ledger.record(db, user.id, "AI_BRIEF_GENERATED", "investigation", inv.id,
-                  {"model": config.LLM_MODEL, "input_hash": input_hash, "cited": draft["evidence_ids"],
-                   "removed_citations": removed}, district)
-    db.commit()
-    return brief
+        prev = inv.ai_brief_draft or {}
+        if _age_seconds(prev.get("generated_at")) < DEDUPE_SECONDS:
+            return prev
+        ctx = build_context(db, user, inv)
+        input_hash = hashlib.sha256(json.dumps(ctx, sort_keys=True, default=jsonable).encode()).hexdigest()
+        district = ctx["project"]["district_id"]
+        prompt = build_prompt(ctx)
+        allowed = allowed_ids(ctx)
+        # Release the pooled DB connection for the (seconds-long) LLM call; nothing is pending (read-only so far) and
+        # expire_on_commit=False keeps `inv` usable. The session re-acquires a connection when we write the draft.
+        db.commit()
+        try:
+            raw = call_llm(key, SYSTEM_PROMPT, prompt, f"brief_{iid}_{input_hash[:12]}")
+            draft, removed = ground(parse_output(raw), allowed)
+        except ApiError:
+            raise
+        except Exception as exc:
+            log.warning("AI brief failed for %s: %s", iid, type(exc).__name__, exc_info=True)
+            db.rollback()
+            ledger.record(db, uid, "AI_BRIEF_FAILED", "investigation", iid,
+                          {"model": config.LLM_MODEL, "input_hash": input_hash, "error": type(exc).__name__}, district)
+            db.commit()
+            raise ApiError(503, "ANALYSIS_FAILED", "The AI assistant is unavailable; try again later.")
+        brief = {"label": LABEL, "generated_at": utcnow().isoformat(), "generated_by_user_id": uid,
+                 "model": config.LLM_MODEL, "input_hash": input_hash, **draft, "removed_citations": removed}
+        inv.ai_brief_draft = brief
+        ledger.record(db, uid, "AI_BRIEF_GENERATED", "investigation", iid,
+                      {"model": config.LLM_MODEL, "input_hash": input_hash, "cited": draft["evidence_ids"],
+                       "removed_citations": removed}, district)
+        db.commit()
+        return brief
+    finally:
+        with _IN_FLIGHT_LOCK:
+            _IN_FLIGHT.discard(iid)
