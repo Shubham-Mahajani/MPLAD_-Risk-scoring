@@ -1,6 +1,7 @@
 // SYNTHETIC risk fixtures. Detector payloads mirror backend/app/features/risk_analysis/detectors/*.py and
 // benchmark_engine/engine.py (raw_metric + calculation_metadata). Scores are review-priority signals only.
 import { CONTRACTORS } from "./projects";
+import { EXTRA_RECIPES } from "./world";
 
 export const WEIGHTS = { COST_OUTLIER: 35, PAYMENT_PROGRESS_GAP: 30, DUPLICATE_SCOPE: 20, CONTRACTOR_CONCENTRATION: 15 };
 export const BANDS = [
@@ -149,6 +150,7 @@ const RECIPES = {
   26: [T1R, "NA", "NA", "NA"],
   27: [{ t: 2, tier: 2, median: 100000, q3: 104000, n: 6 }, [1, 1, true], [0, 6], [20, 0.3]],
 };
+Object.entries(EXTRA_RECIPES).forEach(([k, v]) => { RECIPES[k] = v; });
 const HISTORY = { 3: 0.55, 9: 0.6, 16: 0.7 };
 
 const checks = (p) => {

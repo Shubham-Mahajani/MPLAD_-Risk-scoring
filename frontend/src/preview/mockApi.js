@@ -180,14 +180,18 @@ function queue(ctx, q) {
   const st = state();
   let rows = st.assessments.filter((a) => a.is_latest).map((a) => ({ a, p: st.projects.find((x) => x.id === a.project_id) }))
     .filter(({ p }) => p && visible(ctx, p) && p.record_status === "ACTIVE");
-  if (q.risk_band) rows = rows.filter(({ a }) => a.risk_band === q.risk_band);
   if (q.district_id) rows = rows.filter(({ p }) => p.district_id === q.district_id);
+  const band_counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, NOT_ASSESSED: 0 };
+  rows.forEach(({ a }) => { if (a.risk_band in band_counts) band_counts[a.risk_band] += 1; });
+  if (q.risk_band) rows = rows.filter(({ a }) => a.risk_band === q.risk_band);
   rows.sort((x, y) => (x.a.status === "INSUFFICIENT_DATA") - (y.a.status === "INSUFFICIENT_DATA") || (y.a.overall_risk_score ?? -1) - (x.a.overall_risk_score ?? -1) || x.p.source_project_id.localeCompare(y.p.source_project_id));
   const items = rows.map(({ a, p }) => {
     const { scoring_config, ...rest } = clone(a);
     return { ...rest, weights: scoring_config.weights, project: { id: p.id, source_project_id: p.source_project_id, title: p.title, district_name: jname(p.district_id), category: p.category, is_synthetic: true } };
   });
-  return paged(items, q, 25);
+  const res = paged(items, q, 25);
+  res.body.meta.band_counts = band_counts;
+  return res;
 }
 
 function runAssessments(ctx, body) {
@@ -288,7 +292,18 @@ const ROUTES = [
       && (!text || p.title.toLowerCase().includes(text) || p.source_project_id.toLowerCase().includes(text))
       && (!q.district_id || p.district_id === q.district_id) && (!q.category || p.category === q.category) && (!q.project_status || p.project_status === q.project_status))
       .sort((a, b) => b.created_at.localeCompare(a.created_at) || a.source_project_id.localeCompare(b.source_project_id));
-    return paged(items.map((p) => summary(c, p)), q);
+    const res = paged(items.map((p) => summary(c, p)), q);
+    if (q.include_facets) {
+      const scoped = state().projects.filter((p) => visible(c, p) && p.record_status === (q.record_status || "ACTIVE"));
+      const distMap = new Map();
+      scoped.forEach((p) => { if (p.district_id && !distMap.has(p.district_id)) distMap.set(p.district_id, jname(p.district_id)); });
+      res.body.meta.facets = {
+        districts: [...distMap.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
+        categories: [...new Set(scoped.map((p) => p.category).filter(Boolean))].sort(),
+        agencies: c.role === "PLATFORM_ADMIN" ? [] : [...new Set(scoped.map((p) => agency(p.implementing_agency_id)?.name).filter(Boolean))].sort(),
+      };
+    }
+    return res;
   }],
   ["POST", /^\/projects$/, (c) => {
     need(c, "project.create_recommendation");

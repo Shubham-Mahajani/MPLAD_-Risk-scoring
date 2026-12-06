@@ -1,5 +1,6 @@
-// SYNTHETIC project register (30 fictional MPLADS-style projects) with payments, progress, documents, assignments.
+// SYNTHETIC project register (60 fictional MPLADS-style projects) with payments, progress, documents, assignments.
 import { agency } from "./people";
+import { EXTRA_ROWS } from "./world";
 
 const D1 = "jur-d-nandipur", D2 = "jur-d-kaveripuram", D3 = "jur-d-sundarganj";
 export const CONTRACTORS = [
@@ -44,6 +45,7 @@ const ROWS = [
   [30, "Approach road to ghat", "Roads", "km", 0.8, 2000000, null, "RECOMMENDED", D3, null, null, null, "Sundarganj ghat", 0, 0, 1],
 ];
 /* eslint-enable */
+ROWS.push(...EXTRA_ROWS);
 
 const pid = (n) => `prj-${String(n).padStart(3, "0")}`;
 const money = (v) => (v == null ? null : Number(v).toFixed(2));
