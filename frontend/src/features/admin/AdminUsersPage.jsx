@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { errorMessage, useApi } from "../../shared/api";
 import { invalidate, useDebounced, useFetch } from "../../shared/hooks";
-import { Badge, Card, ConfirmDialog, DataTable, Drawer, Empty, ErrorNote, FilterBar, FormField, PageHeader, Select, Skeleton, Tag, formatDateTime, useToast } from "../../shared/ui";
+import { Badge, Card, ConfirmDialog, DataTable, Drawer, Empty, ErrorNote, FilterBar, FormField, PageHeader, Select, Skeleton, Switch, Tag, formatDateTime, useToast } from "../../shared/ui";
 import { useMe } from "../../app/MeContext";
 import { useLang } from "../../app/lang";
 import { labelRole } from "../../shared/constants";
@@ -17,16 +17,27 @@ const ROLE_HELP_KEYS = {
   PLATFORM_ADMIN: "admRoleHelpAdmin",
 };
 
+const plainName = (u) => (u.display_name || "").replace(/\s*\([^)]*\)\s*$/, "").trim() || u.email;
+const initialsOf = (u) => {
+  const src = plainName(u);
+  const parts = src.includes("@") ? src.split("@")[0].split(/[._-]+/) : src.split(/\s+/);
+  return (parts.filter(Boolean).slice(0, 2).map((p) => p[0]).join("") || "?").toUpperCase();
+};
+
 function scopeOf(u) {
-  return u.agency ? [u.agency.name] : u.jurisdictions.map((j) => j.name);
+  return u.agency ? [u.agency.name] : (u.jurisdictions || []).map((j) => j.name);
 }
 
-function AccessEditor({ user, roles, jurisdictions, agencies, onSaved, onClose, isSelf }) {
+function AccessEditor({ user, roles: rolesIn, jurisdictions: jurIn, agencies: agIn, onSaved, onClose, isSelf }) {
   const api = useApi();
   const { lang, t } = useLang();
   const toast = useToast();
+  // Never trust list shapes at mount time (cache/304/partial responses): normalise to arrays.
+  const roles = Array.isArray(rolesIn) ? rolesIn : DEFAULT_ROLES;
+  const jurisdictions = Array.isArray(jurIn) ? jurIn : [];
+  const agencies = Array.isArray(agIn) ? agIn : [];
   const [form, setForm] = useState({
-    role: user.role || "", jurisdiction_ids: user.jurisdictions.map((j) => j.id), agency_id: user.agency_id || "", is_active: user.is_active,
+    role: user.role || "", jurisdiction_ids: (user.jurisdictions || []).map((j) => j.id), agency_id: user.agency_id || "", is_active: user.is_active,
   });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -60,7 +71,7 @@ function AccessEditor({ user, roles, jurisdictions, agencies, onSaved, onClose, 
   };
 
   return (
-    <form className="editor-form" onSubmit={save} data-testid={`access-editor-${user.id}`}>
+    <form className="editor-form" onSubmit={save} noValidate data-testid={`access-editor-${user.id}`}>
       <FormField label={t("admRoleLabel")}>
         {(p) => (
           <Select {...p} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} data-testid="access-role-select" data-autofocus
@@ -127,7 +138,9 @@ export default function AdminUsersPage() {
     () => (fu.data ? { users: fu.data, roles, jurisdictions: fj.data || [], agencies: fa.data || [] } : null),
     [fu.data, roles, fj.data, fa.data]
   );
-  const editorReady = Boolean(fj.data && fa.data);
+  const editorReady = Array.isArray(fj.data) && Array.isArray(fa.data);
+  const editorFailed = Boolean(editing) && !editorReady && Boolean(fj.error || fa.error);
+  const retryEditor = () => { fj.reload(); fa.reload(); };
   const load = async () => { invalidate("/admin/users"); };
   const dSearch = useDebounced(search, 300);
 
@@ -145,12 +158,12 @@ export default function AdminUsersPage() {
     try {
       await api.patch(`/admin/users/${u.id}`, {
         role: u.role || null, is_active: active,
-        jurisdiction_ids: SCOPED.includes(u.role) ? u.jurisdictions.map((j) => j.id) : [],
+        jurisdiction_ids: SCOPED.includes(u.role) ? (u.jurisdictions || []).map((j) => j.id) : [],
         agency_id: u.role === "IMPLEMENTING_AGENCY" ? u.agency_id || null : null,
       });
       toast.success(t(active ? "admUserActivated" : "admUserDeactivated", { name: u.display_name || u.email }));
       await load();
-      if (u.id === me.id) reloadMe();
+      if (u.id === me?.id) reloadMe();
     } catch (err) {
       setToggleError(errorMessage(err));
     } finally {
@@ -183,26 +196,39 @@ export default function AdminUsersPage() {
           </FilterBar>
           {users.length === 0 ? <Empty title={t("admEmptyTitle")} testId="users-empty">{t("admEmptyBody")}</Empty> : (
             <Card flush>
-              <DataTable caption={t("admTableCaption")} testId="users-table-wrap">
+              <DataTable caption={t("admTableCaption")} testId="users-table-wrap" className="users-table" responsive="none">
+                <colgroup><col style={{ width: "24%" }} /><col style={{ width: "16%" }} /><col style={{ width: "23%" }} /><col style={{ width: "12%" }} /><col style={{ width: "13%" }} /><col style={{ width: "12%" }} /></colgroup>
                 <thead><tr><th>{t("admColUser")}</th><th>{t("admRoleLabel")}</th><th>{t("admColScope")}</th><th>{t("admColActive")}</th><th>{t("admColLastSignIn")}</th><th><span className="sr-only">{t("admColActionsSr")}</span></th></tr></thead>
                 <tbody>
                   {users.map((u) => {
                     const scope = scopeOf(u);
                     return (
                       <tr key={u.id} data-testid={`user-row-${u.email}`}>
-                        <td><div className="user-cell"><span>{u.display_name}</span><span className="muted small">{u.email}{u.id === me.id && t("admYouTag")}</span></div></td>
-                        <td>{u.role ? <Badge tone="accent">{labelRole(u.role, lang)}</Badge> : <Tag tone="warn">{t("admAwaitingAccess")}</Tag>}</td>
-                        <td className="small">
-                          {scope.length ? <span className="scope-chips">{scope.map((n) => <Badge key={n} tone="muted">{n}</Badge>)}</span> : <span className="muted">—</span>}
-                        </td>
                         <td>
-                          <label className="toggle">
-                            <input type="checkbox" role="switch" checked={u.is_active} disabled={busyId === u.id} onChange={() => onToggle(u)} data-testid={`active-toggle-${u.email}`} aria-label={t("admToggleUserAria", { action: t(u.is_active ? "admDeactivateWord" : "admActivateWord"), email: u.email })} />
-                            <span className="small">{u.is_active ? t("admActiveStatus") : t("admDisabledStatus")}</span>
-                          </label>
+                          <div className="user-cell">
+                            <span className="avatar user-avatar" aria-hidden="true">{initialsOf(u)}</span>
+                            <div className="user-text">
+                              <span className="user-name" title={plainName(u)}>{plainName(u)}</span>
+                              <span className="muted small user-mail" title={u.email}>{u.email}{u.id === me?.id && t("admYouTag")}</span>
+                            </div>
+                          </div>
                         </td>
-                        <td className="small">{u.last_login_at ? formatDateTime(u.last_login_at) : <span className="muted">{t("admNeverSignedIn")}</span>}</td>
-                        <td className="right"><button type="button" className="btn btn-ghost" onClick={() => setEditing(u.id)} data-testid={`edit-access-btn-${u.email}`}>{t("admEditAccess")}</button></td>
+                        <td className="nowrap">{u.role ? <Badge tone="accent">{labelRole(u.role, lang)}</Badge> : <Tag tone="warn">{t("admAwaitingAccess")}</Tag>}</td>
+                        <td className="small">
+                          {scope.length ? (
+                            <span className="scope-chips" aria-label={scope.join(", ")}>
+                              {scope.slice(0, 2).map((n) => <span key={n} className="badge tag-muted scope-chip" title={n}>{n}</span>)}
+                              {scope.length > 2 && <span className="badge tag-muted scope-chip scope-more" title={scope.join(", ")}>+{scope.length - 2}</span>}
+                            </span>
+                          ) : <span className="muted">—</span>}
+                        </td>
+                        <td className="nowrap">
+                          <Switch checked={u.is_active} disabled={busyId === u.id} onChange={() => onToggle(u)} testId={`active-toggle-${u.email}`}
+                            label={u.is_active ? t("admActiveStatus") : t("admDisabledStatus")}
+                            aria-label={t("admToggleUserAria", { action: t(u.is_active ? "admDeactivateWord" : "admActivateWord"), email: u.email })} />
+                        </td>
+                        <td className="small nowrap">{u.last_login_at ? (() => { const [d, ...r] = String(formatDateTime(u.last_login_at)).split(", "); return <span className="signin"><span>{d}</span>{r.length > 0 && <span className="muted">{r.join(", ")}</span>}</span>; })() : <span className="muted">{t("admNeverSignedIn")}</span>}</td>
+                        <td className="right nowrap"><button type="button" className="btn btn-ghost btn-edit" onClick={() => setEditing(u.id)} data-testid={`edit-access-btn-${u.email}`}>{t("admEditAccess")}</button></td>
                       </tr>
                     );
                   })}
@@ -212,11 +238,13 @@ export default function AdminUsersPage() {
           )}
           <Drawer open={Boolean(editingUser)} onClose={() => setEditing(null)} title={editingUser ? t("admEditAccessDrawer", { name: editingUser.display_name || editingUser.email }) : ""} testId="access-drawer">
             {editingUser && (editorReady
-              ? <AccessEditor key={editingUser.id} user={editingUser} {...data} isSelf={editingUser.id === me.id} onSaved={saved} onClose={() => setEditing(null)} />
-              : <Skeleton lines={5} />)}
+              ? <AccessEditor key={editingUser.id} user={editingUser} {...data} isSelf={editingUser.id === me?.id} onSaved={saved} onClose={() => setEditing(null)} />
+              : editorFailed
+                ? <div className="editor-form"><ErrorNote error={fj.error || fa.error} testId="access-load-error" /><div className="actions"><button type="button" className="btn btn-primary" onClick={retryEditor} data-testid="access-load-retry">{t("commonRetry")}</button></div></div>
+                : <Skeleton lines={5} />)}
           </Drawer>
           <ConfirmDialog open={Boolean(deactivate)} danger busy={busyId === deactivate?.id} title={t("admDeactivateTitle")} confirmLabel={t("admDeactivateWord")} testId="deactivate-dialog"
-            message={deactivate && t("admDeactivateMsg", { name: deactivate.display_name || deactivate.email, selfNote: deactivate.id === me.id ? t("admDeactivateSelf") : "" })}
+            message={deactivate && t("admDeactivateMsg", { name: deactivate.display_name || deactivate.email, selfNote: deactivate.id === me?.id ? t("admDeactivateSelf") : "" })}
             onCancel={() => setDeactivate(null)} onConfirm={() => setActive(deactivate, false)} />
         </>
       )}

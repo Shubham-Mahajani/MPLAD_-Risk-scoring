@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { errorMessage, useApi } from "../../shared/api";
-import { Empty, ErrorNote, PageHeader, Pager, Spinner, Tag, formatDateTime, humanize } from "../../shared/ui";
+import { Empty, ErrorNote, PageHeader, Pager, Spinner, Tag, formatDateTime, humanize, Select } from "../../shared/ui";
 import { useCan } from "../../app/MeContext";
 import { useLang } from "../../app/lang";
 import { INV_STATUSES, invStatusTone, outcomeTone } from "./labels";
@@ -13,10 +13,10 @@ function Filters({ filters, setFilters, t }) {
   return (
     <div className="filters" data-testid="investigation-filters">
       <label className="field"><span>{t("invFilterStatus")}</span>
-        <select value={filters.investigation_status} onChange={set("investigation_status")} data-testid="investigation-status-filter">
+        <Select value={filters.investigation_status} onChange={set("investigation_status")} data-testid="investigation-status-filter">
           <option value="">{t("projAnyStatus")}</option>
           {INV_STATUSES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
-        </select>
+        </Select>
       </label>
       <label className="field"><span>{t("invFilterProjectId")}</span>
         <input value={filters.project_id} onChange={set("project_id")} placeholder={t("invProjectIdPlaceholder")} data-testid="investigation-project-filter" />

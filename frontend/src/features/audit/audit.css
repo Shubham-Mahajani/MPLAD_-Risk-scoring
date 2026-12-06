@@ -2,7 +2,7 @@
 .audit-meta { background: var(--paper-2); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); padding: var(--sp-3); margin: 0; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
 .audit-action { display: block; font-weight: 600; }
 .audit-action-raw { font-size: var(--fs-xs); color: var(--muted); }
-.audit-toggle { background: none; border: 0; padding: 2px; cursor: pointer; color: inherit; border-radius: var(--radius-sm); }
+.audit-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; position: relative; background: none; border: 0; padding: 6px; cursor: pointer; color: inherit; border-radius: var(--radius-sm); }
 .audit-toggle:focus-visible { box-shadow: var(--ring); outline: none; }
 
 @media (max-width: 768px) {
@@ -12,3 +12,13 @@
   .audit-toggle { min-width: 40px; min-height: 40px; }
   .audit-meta { max-height: 240px; }
 }
+
+/* table-fit: ds.css .table td{overflow-wrap:anywhere} lets auto-layout squeeze columns to a few chars; break-word keeps min-content at the longest word. Ids/hashes may still break. */
+[data-testid="audit-page"] .table td { overflow-wrap: break-word; }
+[data-testid="audit-page"] .table td.mono, [data-testid="audit-page"] .table td .hash, [data-testid="audit-page"] .ev-fp { overflow-wrap: anywhere; }
+.audit-action-raw { white-space: nowrap; }
+[data-testid="audit-page"] .table td.hash { white-space: nowrap; overflow-wrap: normal; }
+[data-testid="audit-page"] .table th, [data-testid="audit-page"] .table td { padding-left: 10px; padding-right: 10px; }
+
+/* fit 1280-1366 without horizontal scroll */
+[data-testid="audit-page"] .table th, [data-testid="audit-page"] .table td { padding-left: 8px; padding-right: 8px; }
