@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { invalidate, useFetch } from "../../shared/hooks";
 import {
-  Badge, Card, ErrorNote, Money, MoneyCompact, PageHeader, RiskBadge, Skeleton, Stepper, StatusPill, Tabs, Tag, formatDate, formatDateTime, humanize,
+  Badge, Card, ErrorNote, Money, MoneyCompact, PageHeader, RiskBadge, Skeleton, Stepper, StatusPill, Tabs, Tag, formatDate, formatDateTime,
 } from "../../shared/ui";
 import { useCan } from "../../app/MeContext";
-import { BRANCH_STATUSES, LIFECYCLE_STEPS, lifecycleIndex } from "./statuses";
+import { useLang } from "../../app/lang";
+import { labelProjectStatus, labelRecordStatus } from "../../shared/constants";
+import { LIFECYCLE_STEPS, branchStatusNote, lifecycleIndex } from "./statuses";
 import AssignAgencyForm from "./AssignAgencyForm";
 import LifecyclePanel from "./LifecyclePanel";
 import PaymentForm from "./PaymentForm";
@@ -15,15 +17,17 @@ import RiskPanel from "../risk/RiskPanel";
 import { rememberProject } from "../home/recent";
 import "./projects.css";
 
-const Fact = ({ label, children, testId }) => (
-  <div className="fact" data-testid={testId}><dt>{label}</dt><dd>{children ?? <span className="muted">Not recorded</span>}</dd></div>
-);
+const Fact = ({ label, children, testId }) => {
+  const { t } = useLang();
+  return <div className="fact" data-testid={testId}><dt>{label}</dt><dd>{children ?? <span className="muted">{t("commonNotRecorded")}</span>}</dd></div>;
+};
 
 function Summary({ label, children, big, testId }) {
+  const { t } = useLang();
   return (
     <div className="proj-summary-item" data-testid={testId}>
       <dt>{label}</dt>
-      <dd className={big ? "big" : ""}>{children ?? <span className="muted">Not recorded</span>}</dd>
+      <dd className={big ? "big" : ""}>{children ?? <span className="muted">{t("commonNotRecorded")}</span>}</dd>
     </div>
   );
 }
@@ -41,14 +45,15 @@ function SimpleTable({ columns, rows, empty, testId }) {
 }
 
 function Lifecycle({ status }) {
+  const { lang, t } = useLang();
   const idx = lifecycleIndex(status);
-  const branch = BRANCH_STATUSES[status];
+  const branch = branchStatusNote(status, lang);
   return (
-    <Card title="Project lifecycle" className="proj-lifecycle" testId="project-lifecycle">
-      <Stepper steps={LIFECYCLE_STEPS.map((s) => humanize(s))} current={idx < 0 ? 0 : idx} />
+    <Card title={t("projLifecycleTitle")} className="proj-lifecycle" testId="project-lifecycle">
+      <Stepper steps={LIFECYCLE_STEPS.map((s) => labelProjectStatus(s, lang))} current={idx < 0 ? 0 : idx} />
       {branch && (
         <p className="proj-branch" data-testid="lifecycle-branch">
-          <Badge tone={status === "ON_HOLD" ? "warn" : "muted"}>{humanize(status)}</Badge> {branch}
+          <Badge tone={status === "ON_HOLD" ? "warn" : "muted"}>{labelProjectStatus(status, lang)}</Badge> {branch}
         </p>
       )}
     </Card>
@@ -56,48 +61,21 @@ function Lifecycle({ status }) {
 }
 
 function Provenance({ p }) {
+  const { t } = useLang();
   const b = p.source_batch;
   return (
-    <Card title="Provenance" subtitle="Where this record came from. Sample data is labelled synthetic." testId="project-provenance">
+    <Card title={t("projProvenanceTitle")} subtitle={t("projProvenanceSub")} testId="project-provenance">
       <dl className="facts">
-        <Fact label="Source namespace"><span className="mono small">{p.source_namespace}</span></Fact>
-        <Fact label="Source row"><span className="mono small">{p.source_row_reference || "—"}</span></Fact>
-        <Fact label="Import batch">{b ? <span className="mono small">{b.id}</span> : "Created in the application"}</Fact>
-        <Fact label="Workbook">{b?.original_filename}</Fact>
-        <Fact label="Workbook SHA-256">{b && <span className="mono small hash">{b.file_sha256}</span>}</Fact>
-        <Fact label="Confirmed">{b && formatDateTime(b.confirmed_at)}</Fact>
+        <Fact label={t("projSourceNamespace")}><span className="mono small">{p.source_namespace}</span></Fact>
+        <Fact label={t("projSourceRow")}><span className="mono small">{p.source_row_reference || "—"}</span></Fact>
+        <Fact label={t("projImportBatch")}>{b ? <span className="mono small">{b.id}</span> : t("projCreatedInApp")}</Fact>
+        <Fact label={t("projWorkbook")}>{b?.original_filename}</Fact>
+        <Fact label={t("projWorkbookSha")}>{b && <span className="mono small hash">{b.file_sha256}</span>}</Fact>
+        <Fact label={t("projConfirmed")}>{b && formatDateTime(b.confirmed_at)}</Fact>
       </dl>
     </Card>
   );
 }
-
-const PAY_COLS = [
-  { key: "source_payment_id", label: "Payment ID", render: (r) => <span className="mono small">{r.source_payment_id}</span> },
-  { key: "payment_date", label: "Date", render: (r) => formatDate(r.payment_date) },
-  { key: "payment_stage", label: "Stage" },
-  { key: "contractor", label: "Contractor", render: (r) => r.contractor?.name || <span className="muted">Not linked</span> },
-  { key: "amount", label: "Amount", right: true, render: (r) => <Money value={r.amount} /> },
-];
-const PROG_COLS = [
-  { key: "source_progress_id", label: "Progress ID", render: (r) => <span className="mono small">{r.source_progress_id}</span> },
-  { key: "progress_date", label: "Date", render: (r) => formatDate(r.progress_date) },
-  { key: "milestone", label: "Milestone" },
-  { key: "verification_status", label: "Verification", render: (r) => r.verification_status ? <Tag tone={r.verification_status === "VERIFIED" ? "ok" : "warn"}>{humanize(r.verification_status)}</Tag> : <span className="muted">Not provided</span> },
-  { key: "reported_physical_progress", label: "Physical progress", right: true, render: (r) => <span className="num">{Number(r.reported_physical_progress)}%</span> },
-];
-const DOC_COLS = [
-  { key: "source_document_id", label: "Document ID", render: (r) => <span className="mono small">{r.source_document_id}</span> },
-  { key: "document_type", label: "Type" },
-  { key: "original_filename", label: "File / reference" },
-  { key: "is_reference_only", label: "Status", render: (r) => r.is_reference_only ? <Tag tone="warn">Reference only — file not uploaded</Tag> : <Tag tone="ok">File stored</Tag> },
-];
-const ASG_COLS = [
-  { key: "implementing_agency_name", label: "Agency" },
-  { key: "effective_from", label: "From", render: (r) => formatDate(r.effective_from) },
-  { key: "effective_to", label: "To", render: (r) => formatDate(r.effective_to) },
-  { key: "assignment_status", label: "Status", render: (r) => <Tag tone={r.assignment_status === "ACTIVE" ? "ok" : "muted"}>{humanize(r.assignment_status)}</Tag> },
-  { key: "reason", label: "Reason" },
-];
 
 export default function ProjectDetailPage() {
   const { projectId } = useParams();
@@ -108,6 +86,7 @@ export default function ProjectDetailPage() {
 function ProjectDetail({ projectId }) {
   const created = useLocation().state?.created;
   const can = useCan();
+  const { lang, t } = useLang();
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(searchParams.get("tab") || "overview");
   const { data: p, error } = useFetch(`/projects/${projectId}`);
@@ -117,7 +96,51 @@ function ProjectDetail({ projectId }) {
     if (p?.id) rememberProject({ id: p.id, title: p.title, source_id: p.source_project_id });
   }, [p?.id, p?.title, p?.source_project_id]);
 
-  const back = <Link to="/projects" className="back-link" data-testid="back-to-projects"><ArrowLeft size={14} /> Back to register</Link>;
+  const payCols = useMemo(() => [
+    { key: "source_payment_id", label: t("projColPayId"), render: (r) => <span className="mono small">{r.source_payment_id}</span> },
+    { key: "payment_date", label: t("projColDate"), render: (r) => formatDate(r.payment_date) },
+    { key: "payment_stage", label: t("projColStage") },
+    { key: "contractor", label: t("projColContractor"), render: (r) => r.contractor?.name || <span className="muted">{t("projNotLinked")}</span> },
+    { key: "amount", label: t("projColAmount"), right: true, render: (r) => <Money value={r.amount} /> },
+  ], [t]);
+
+  const progCols = useMemo(() => [
+    { key: "source_progress_id", label: t("projColProgId"), render: (r) => <span className="mono small">{r.source_progress_id}</span> },
+    { key: "progress_date", label: t("projColDate"), render: (r) => formatDate(r.progress_date) },
+    { key: "milestone", label: t("projColMilestone") },
+    {
+      key: "verification_status", label: t("projColVerification"),
+      render: (r) => {
+        if (!r.verification_status) return <span className="muted">{t("projNotProvided")}</span>;
+        const k = `pill${String(r.verification_status).toUpperCase()}`;
+        return <Tag tone={r.verification_status === "VERIFIED" ? "ok" : "warn"}>{t(k) !== k ? t(k) : r.verification_status}</Tag>;
+      },
+    },
+    { key: "reported_physical_progress", label: t("projColPhysProgress"), right: true, render: (r) => <span className="num">{Number(r.reported_physical_progress)}%</span> },
+  ], [t]);
+
+  const docCols = useMemo(() => [
+    { key: "source_document_id", label: t("projColDocId"), render: (r) => <span className="mono small">{r.source_document_id}</span> },
+    { key: "document_type", label: t("projColType") },
+    { key: "original_filename", label: t("projColFileRef") },
+    { key: "is_reference_only", label: t("projColStatus"), render: (r) => r.is_reference_only ? <Tag tone="warn">{t("projRefOnlyTag")}</Tag> : <Tag tone="ok">{t("projFileStoredTag")}</Tag> },
+  ], [t]);
+
+  const asgCols = useMemo(() => [
+    { key: "implementing_agency_name", label: t("projColAgencyShort") },
+    { key: "effective_from", label: t("projColFrom"), render: (r) => formatDate(r.effective_from) },
+    { key: "effective_to", label: t("projColTo"), render: (r) => formatDate(r.effective_to) },
+    {
+      key: "assignment_status", label: t("projColStatus"),
+      render: (r) => {
+        const k = `pill${String(r.assignment_status || "").toUpperCase()}`;
+        return <Tag tone={r.assignment_status === "ACTIVE" ? "ok" : "muted"}>{t(k) !== k ? t(k) : r.assignment_status}</Tag>;
+      },
+    },
+    { key: "reason", label: t("projColReason") },
+  ], [t]);
+
+  const back = <Link to="/projects" className="back-link" data-testid="back-to-projects"><ArrowLeft size={14} /> {t("projBackToRegister")}</Link>;
   if (error) return <div className="page">{back}<ErrorNote error={error} testId="project-detail-error" /></div>;
   if (!p) return <div className="page" data-testid="project-detail-loading">{back}<Skeleton lines={6} height={28} /></div>;
 
@@ -125,85 +148,85 @@ function ProjectDetail({ projectId }) {
   const hasRisk = "latest_assessment" in p;
   const terminal = ["COMPLETED", "CANCELLED", "REJECTED"].includes(p.project_status);
   const tabs = [
-    { id: "overview", label: "Overview" },
-    ...(p.payments ? [{ id: "payments", label: "Payments", count: p.payments.length }] : []),
-    ...(p.progress_updates ? [{ id: "progress", label: "Progress", count: p.progress_updates.length }] : []),
-    ...(p.documents ? [{ id: "documents", label: "Documents", count: p.documents.length }] : []),
-    ...(hasRisk ? [{ id: "risk", label: "Risk" }] : []),
-    { id: "history", label: "History & provenance" },
+    { id: "overview", label: t("projTabOverview") },
+    ...(p.payments ? [{ id: "payments", label: t("projTabPayments"), count: p.payments.length }] : []),
+    ...(p.progress_updates ? [{ id: "progress", label: t("projTabProgress"), count: p.progress_updates.length }] : []),
+    ...(p.documents ? [{ id: "documents", label: t("projTabDocuments"), count: p.documents.length }] : []),
+    ...(hasRisk ? [{ id: "risk", label: t("projTabRisk") }] : []),
+    { id: "history", label: t("projTabHistory") },
   ];
-  const active = tabs.some((t) => t.id === tab) ? tab : "overview";
+  const active = tabs.some((tb) => tb.id === tab) ? tab : "overview";
 
   return (
     <div className="page" data-testid="project-detail-page">
       {back}
       <PageHeader kicker={<span className="mono">{p.source_project_id}</span>} title={p.title}>
         <span className="proj-head-tags">
-          <StatusPill status={p.project_status} testId="project-status-tag">{humanize(p.project_status)}</StatusPill>
-          {p.is_synthetic && <Tag tone="warn" testId="project-synthetic-tag">Synthetic</Tag>}
-          {withdrawn && <Tag tone="muted" testId="project-withdrawn-tag">Withdrawn</Tag>}
-          {p.version > 1 && <Tag tone="info" testId="project-version-tag">Version {p.version}</Tag>}
+          <StatusPill status={p.project_status} testId="project-status-tag">{labelProjectStatus(p.project_status, lang)}</StatusPill>
+          {p.is_synthetic && <Tag tone="warn" testId="project-synthetic-tag">{t("projTagSynthetic")}</Tag>}
+          {withdrawn && <Tag tone="muted" testId="project-withdrawn-tag">{t("projTagWithdrawn")}</Tag>}
+          {p.version > 1 && <Tag tone="info" testId="project-version-tag">{t("projTagVersion", { v: p.version })}</Tag>}
         </span>
       </PageHeader>
 
-      {created && <p className="notice ok" role="status" data-testid="recommendation-created-note">Recommendation submitted with status Recommended and recorded in the audit trail.</p>}
+      {created && <p className="notice ok" role="status" data-testid="recommendation-created-note">{t("projCreatedNotice")}</p>}
       {withdrawn && (
         <div className="proj-notice-withdrawn" role="alert" data-testid="project-withdrawn-notice">
-          <strong>This record has been withdrawn.</strong> It is kept for audit only and can no longer be assigned, sanctioned or updated.
+          <strong>{t("projWithdrawnLead")}</strong> {t("projWithdrawnBody")}
         </div>
       )}
-      {p.access_note && <p className="notice" data-testid="admin-access-note">{p.access_note} This view was recorded in the audit trail.</p>}
+      {p.access_note && <p className="notice" data-testid="admin-access-note">{p.access_note}{t("projAdminNoteSuffix")}</p>}
 
       <dl className="proj-summary" data-testid="project-facts">
-        {"sanctioned_amount" in p && <Summary label="Sanctioned amount" big testId="fact-sanctioned"><MoneyCompact value={p.sanctioned_amount} /></Summary>}
-        {"estimated_amount" in p && <Summary label="Estimated amount" big><MoneyCompact value={p.estimated_amount} /></Summary>}
-        {"payments_total" in p && <Summary label="Payments recorded" big testId="fact-payments-total"><MoneyCompact value={p.payments_total} /></Summary>}
-        <Summary label="District">{p.district?.name || p.district_name}</Summary>
-        {p.location_name && <Summary label="Location">{p.location_name}</Summary>}
-        <Summary label="Category">{p.category}</Summary>
-        {"start_date" in p && <Summary label="Schedule">{p.start_date ? `${formatDate(p.start_date)} → ${formatDate(p.expected_end_date)}` : null}</Summary>}
-        {"quantity" in p && <Summary label="Quantity">{p.quantity != null ? <span className="num">{Number(p.quantity)} {p.unit_of_measure || <em className="muted">no unit</em>}</span> : null}</Summary>}
-        {"implementing_agency" in p && <Summary label="Implementing agency" testId="fact-agency">{p.implementing_agency?.name}</Summary>}
+        {"sanctioned_amount" in p && <Summary label={t("projFactSanctioned")} big testId="fact-sanctioned"><MoneyCompact value={p.sanctioned_amount} /></Summary>}
+        {"estimated_amount" in p && <Summary label={t("projFactEstimated")} big><MoneyCompact value={p.estimated_amount} /></Summary>}
+        {"payments_total" in p && <Summary label={t("projFactPaymentsRecorded")} big testId="fact-payments-total"><MoneyCompact value={p.payments_total} /></Summary>}
+        <Summary label={t("projColDistrict")}>{p.district?.name || p.district_name}</Summary>
+        {p.location_name && <Summary label={t("projFactLocation")}>{p.location_name}</Summary>}
+        <Summary label={t("projColCategory")}>{p.category}</Summary>
+        {"start_date" in p && <Summary label={t("projFactSchedule")}>{p.start_date ? `${formatDate(p.start_date)} → ${formatDate(p.expected_end_date)}` : null}</Summary>}
+        {"quantity" in p && <Summary label={t("projFactQuantity")}>{p.quantity != null ? <span className="num">{Number(p.quantity)} {p.unit_of_measure || <em className="muted">{t("projNoUnit")}</em>}</span> : null}</Summary>}
+        {"implementing_agency" in p && <Summary label={t("projColAgency")} testId="fact-agency">{p.implementing_agency?.name}</Summary>}
       </dl>
 
       {!p.access_note && <Lifecycle status={p.project_status} />}
 
-      <Tabs tabs={tabs} value={active} onChange={setTab} label="Project sections" testId="project-tabs" />
+      <Tabs tabs={tabs} value={active} onChange={setTab} label={t("projSectionsAria")} testId="project-tabs" />
 
       <div className="proj-tabpanel" role="tabpanel" aria-labelledby={`tab-${active}`}>
         {active === "overview" && (
           <div className="proj-two-col">
             <div className="proj-tabpanel" style={{ marginTop: 0 }}>
-              {p.description && <Card title="Description"><p className="description">{p.description}</p></Card>}
+              {p.description && <Card title={t("projDescription")}><p className="description">{p.description}</p></Card>}
               {(p.feasibility_notes || p.sanction_notes) && (
-                <Card title="Review notes" testId="project-review-notes">
+                <Card title={t("projReviewNotes")} testId="project-review-notes">
                   <dl className="facts">
-                    {p.feasibility_notes && <Fact label="Feasibility notes">{p.feasibility_notes}</Fact>}
-                    {p.sanction_notes && <Fact label="Sanction notes">{p.sanction_notes}</Fact>}
+                    {p.feasibility_notes && <Fact label={t("projFeasibilityNotes")}>{p.feasibility_notes}</Fact>}
+                    {p.sanction_notes && <Fact label={t("projSanctionNotes")}>{p.sanction_notes}</Fact>}
                   </dl>
                 </Card>
               )}
               {p.assignments && (
-                <Card title="Agency assignments" subtitle={`${p.assignments.length} on record`}>
-                  <SimpleTable columns={ASG_COLS} rows={p.assignments} empty="No agency has been assigned." testId="assignments-table" />
+                <Card title={t("projAssignmentsTitle")} subtitle={t("projOnRecord", { n: p.assignments.length })}>
+                  <SimpleTable columns={asgCols} rows={p.assignments} empty={t("projNoAgencyAssigned")} testId="assignments-table" />
                 </Card>
               )}
             </div>
             <div className="proj-tabpanel" style={{ marginTop: 0 }}>
-              <Card title="At a glance" testId="project-glance">
+              <Card title={t("projAtAGlance")} testId="project-glance">
                 <dl className="facts">
-                  <Fact label="Status"><StatusPill status={p.project_status}>{humanize(p.project_status)}</StatusPill></Fact>
-                  {"implementing_agency" in p && <Fact label="Agency">{p.implementing_agency?.name}</Fact>}
-                  {"start_date" in p && <Fact label="Planned start">{p.start_date ? formatDate(p.start_date) : null}</Fact>}
-                  {"start_date" in p && <Fact label="Expected end">{p.expected_end_date ? formatDate(p.expected_end_date) : null}</Fact>}
-                  {p.updated_at && <Fact label="Last updated">{formatDateTime(p.updated_at)}</Fact>}
+                  <Fact label={t("projColStatus")}><StatusPill status={p.project_status}>{labelProjectStatus(p.project_status, lang)}</StatusPill></Fact>
+                  {"implementing_agency" in p && <Fact label={t("projColAgencyShort")}>{p.implementing_agency?.name}</Fact>}
+                  {"start_date" in p && <Fact label={t("projPlannedStart")}>{p.start_date ? formatDate(p.start_date) : null}</Fact>}
+                  {"start_date" in p && <Fact label={t("projExpectedEnd")}>{p.expected_end_date ? formatDate(p.expected_end_date) : null}</Fact>}
+                  {p.updated_at && <Fact label={t("projLastUpdated")}>{formatDateTime(p.updated_at)}</Fact>}
                   {hasRisk && (
-                    <Fact label="Latest risk signal" testId="glance-risk">
+                    <Fact label={t("projLatestRiskSignal")} testId="glance-risk">
                       {p.latest_assessment
                         ? <><RiskBadge band={p.latest_assessment.risk_band} />{" "}
-                            {p.latest_assessment.overall_risk_score != null ? <span className="num">{Number(p.latest_assessment.overall_risk_score).toFixed(1)} / 100</span> : <span className="muted small">score unavailable</span>}{" "}
-                            <button type="button" className="linklike" onClick={() => setTab("risk")} data-testid="glance-risk-link">View risk tab</button></>
-                        : <span className="muted">Not yet assessed</span>}
+                            {p.latest_assessment.overall_risk_score != null ? <span className="num">{t("projScoreOutOf100", { score: Number(p.latest_assessment.overall_risk_score).toFixed(1) })}</span> : <span className="muted small">{t("projScoreUnavailable")}</span>}{" "}
+                            <button type="button" className="linklike" onClick={() => setTab("risk")} data-testid="glance-risk-link">{t("projViewRiskTab")}</button></>
+                        : <span className="muted">{t("projNotYetAssessed")}</span>}
                     </Fact>
                   )}
                 </dl>
@@ -216,8 +239,8 @@ function ProjectDetail({ projectId }) {
 
         {active === "payments" && (
           <>
-            <Card title="Payments" subtitle="Payments are compared with reported physical progress as a risk signal, not a finding.">
-              <SimpleTable columns={PAY_COLS} rows={p.payments} empty="No payments recorded." testId="payments-table" />
+            <Card title={t("projTabPayments")} subtitle={t("projPaymentsSub")}>
+              <SimpleTable columns={payCols} rows={p.payments} empty={t("projNoPayments")} testId="payments-table" />
             </Card>
             {!withdrawn && <PaymentForm project={p} onChanged={load} />}
           </>
@@ -225,22 +248,22 @@ function ProjectDetail({ projectId }) {
 
         {active === "progress" && (
           <>
-            <Card title="Reported progress" subtitle="Reported progress requires verification.">
-              <SimpleTable columns={PROG_COLS} rows={p.progress_updates} empty="No progress reported." testId="progress-table" />
+            <Card title={t("projReportedProgressTitle")} subtitle={t("projReportedProgressSub")}>
+              <SimpleTable columns={progCols} rows={p.progress_updates} empty={t("projNoProgress")} testId="progress-table" />
             </Card>
             {!withdrawn && <ProgressForm project={p} onChanged={load} />}
           </>
         )}
 
         {active === "documents" && (
-          <Card title="Documents">
-            <SimpleTable columns={DOC_COLS} rows={p.documents} empty="No documents referenced." testId="documents-table" />
+          <Card title={t("projTabDocuments")}>
+            <SimpleTable columns={docCols} rows={p.documents} empty={t("projNoDocuments")} testId="documents-table" />
           </Card>
         )}
 
         {active === "risk" && (
           <div data-testid="project-risk-section">
-            <Card title="Risk signals (review priority)" subtitle="Potential anomalies that require verification. Missing data is shown as unavailable, never as zero risk.">
+            <Card title={t("projRiskSectionTitle")} subtitle={t("projRiskSectionSub")}>
               <RiskPanel a={p.latest_assessment} project={p} />
             </Card>
           </div>
@@ -248,14 +271,14 @@ function ProjectDetail({ projectId }) {
 
         {active === "history" && (
           <>
-            {"source_namespace" in p ? <Provenance p={p} /> : <p className="muted small">No provenance is available for this view.</p>}
-            <Card title="Record details">
+            {"source_namespace" in p ? <Provenance p={p} /> : <p className="muted small">{t("projNoProvenance")}</p>}
+            <Card title={t("projRecordDetails")}>
               <dl className="facts">
-                <Fact label="Record status">{humanize(p.record_status)}</Fact>
-                <Fact label="Version">{p.version}</Fact>
-                <Fact label="Recommended">{p.recommended_at && formatDateTime(p.recommended_at)}</Fact>
-                <Fact label="Sanctioned">{p.sanctioned_at && formatDateTime(p.sanctioned_at)}</Fact>
-                <Fact label="Created">{p.created_at && formatDateTime(p.created_at)}</Fact>
+                <Fact label={t("projRecordStatus")}>{labelRecordStatus(p.record_status, lang)}</Fact>
+                <Fact label={t("projVersionLabel")}>{p.version}</Fact>
+                <Fact label={t("projRecommendedLabel")}>{p.recommended_at && formatDateTime(p.recommended_at)}</Fact>
+                <Fact label={t("projSanctionedAtLabel")}>{p.sanctioned_at && formatDateTime(p.sanctioned_at)}</Fact>
+                <Fact label={t("projCreatedAtLabel")}>{p.created_at && formatDateTime(p.created_at)}</Fact>
               </dl>
             </Card>
           </>

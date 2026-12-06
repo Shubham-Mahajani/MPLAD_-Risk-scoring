@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react";
 import { errorMessage, useApi } from "../../shared/api";
 import { useFetch } from "../../shared/hooks";
+import { useLang } from "../../app/lang";
 import { Card, ErrorNote, FormField, Skeleton, useToast } from "../../shared/ui";
 import "./projects.css";
 
 export default function AssignAgencyForm({ project, onDone }) {
   const api = useApi();
+  const { t } = useLang();
   const toast = useToast();
   const [form, setForm] = useState({ implementing_agency_id: "", reason: "", effective_from: "" });
   const [error, setError] = useState(null);
@@ -25,7 +27,7 @@ export default function AssignAgencyForm({ project, onDone }) {
       await api.post(`/projects/${project.id}/assignments`, body);
       setForm({ implementing_agency_id: "", reason: "", effective_from: "" });
       setError(null);
-      toast.success("Implementing agency assigned and recorded in the audit trail.");
+      toast.success(t("asgOk"));
       onDone();
     } catch (err) {
       setError(errorMessage(err));
@@ -36,37 +38,37 @@ export default function AssignAgencyForm({ project, onDone }) {
 
   const noAgencies = agencies && agencies.length === 0 && !loadError;
   return (
-    <Card title="Designate implementing agency" subtitle="Assigning an agency to a recommended or sanctioned project moves it to Agency assigned." testId="assign-agency-form">
+    <Card title={t("asgTitle")} subtitle={t("asgSub")} testId="assign-agency-form">
       {!agencies && <Skeleton lines={3} />}
       <ErrorNote error={loadError} testId="assign-agencies-error" />
       {noAgencies && (
         <div className="proj-assign-empty" data-testid="assign-no-agencies">
-          No active implementing agencies are registered for this project&apos;s district. Register or activate an agency before assigning.
+          {t("asgNone")}
         </div>
       )}
       {agencies && agencies.length > 0 && (
         <form className="proj-rec-form" onSubmit={submit}>
-          <FormField label="Agency" required>
+          <FormField label={t("projColAgencyShort")} required>
             {(p) => (
               <select {...p} required value={form.implementing_agency_id} onChange={set("implementing_agency_id")} data-testid="assign-agency-select">
-                <option value="">Select agency</option>
+                <option value="">{t("asgSelect")}</option>
                 {agencies.map((a) => (
                   <option key={a.id} value={a.id} disabled={a.id === project.implementing_agency_id}>
-                    {a.name}{a.id === project.implementing_agency_id ? " (current)" : ""}
+                    {a.name}{a.id === project.implementing_agency_id ? t("asgCurrentTag") : ""}
                   </option>
                 ))}
               </select>
             )}
           </FormField>
-          <FormField label="Effective from">
+          <FormField label={t("asgEffectiveFrom")}>
             {(p) => <input {...p} type="date" value={form.effective_from} onChange={set("effective_from")} data-testid="assign-effective-input" />}
           </FormField>
-          <FormField label="Reason (recorded in the audit trail)" required className="span-2">
+          <FormField label={t("asgReasonLabel")} required className="span-2">
             {(p) => <textarea {...p} required minLength={3} rows={2} value={form.reason} onChange={set("reason")} data-testid="assign-reason-input" />}
           </FormField>
           <div className="span-2"><ErrorNote error={error} testId="assign-error" /></div>
           <div className="span-2 actions">
-            <button className="btn btn-primary" disabled={busy} data-testid="assign-submit-btn">{busy ? "Assigning…" : "Assign agency"}</button>
+            <button className="btn btn-primary" disabled={busy} data-testid="assign-submit-btn">{busy ? t("asgAssigning") : t("asgSubmit")}</button>
           </div>
         </form>
       )}
