@@ -1,0 +1,32 @@
+title = "MPLAD gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "postgres-url-with-password"
+description = "PostgreSQL connection string with an inline password"
+regex = '''postgres(?:ql)?(?:\+\w+)?://[^:/\s]+:[^@\s<$]{3,}@'''
+tags = ["db", "credentials"]
+
+[[rules]]
+id = "clerk-key"
+description = "Clerk secret or publishable key"
+regex = '''\b(?:sk|pk)_(?:test|live)_[A-Za-z0-9]{10,}'''
+tags = ["clerk"]
+
+[[rules]]
+id = "personal-email"
+description = "Personal webmail address (use example.com or a placeholder)"
+regex = '''[A-Za-z0-9._%+-]+@(?:gmail|outlook|hotmail|yahoo|proton(?:mail)?)\.[a-z.]+'''
+tags = ["pii"]
+
+[allowlist]
+description = "Placeholders, sample data and docs"
+regexes = ['''@example\.(com|org)''', '''<[a-z-]+(-email|-url)>''', '''noreply@''']
+paths = [
+  '''(^|/)node_modules/''',
+  '''^mplads-risk-intelligence-docs/''',
+  '''\.env\.example$''',
+  '''package-lock\.json$''',
+]

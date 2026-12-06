@@ -100,7 +100,7 @@ There are no microservices and no second database.
 **Authentication:** platform-managed Google sign-in.
 - Sign-in answers only "who is this person".
 - Role, jurisdiction scope and agency scope are stored in the application database and checked on every request on the server.
-- `gururajpanse@gmail.com` becomes Platform Administrator on first sign-in.
+- the address set in `ADMIN_EMAIL` becomes Platform Administrator on first sign-in.
 - Every other signed-in account starts with **no role and no data access** until the admin assigns a role and scope.
 
 ---
@@ -262,7 +262,7 @@ A calm, institutional, data-dense workspace for reviewers:
 - Code goes in `/app/backend` and `/app/frontend` at the repository root. The docs folder stays where it is, unchanged.
 - The API base path is `/api/v1`, as documented.
 - `.env.example` is rewritten with one variable per line, and `AUTH_SECRET` is removed because the platform manages sign-in.
-- New users have no role until the admin assigns one. Only `gururajpanse@gmail.com` is admin initially.
+- New users have no role until the admin assigns one. Only the address set in `ADMIN_EMAIL` is admin initially.
 - The unclear RBAC cells are interpreted as in B2 item 9.
 - The agency assignment table is authoritative over the project's agency field.
 - "Request information" is an investigation note type plus a status change.
