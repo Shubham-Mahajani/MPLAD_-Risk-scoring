@@ -2,8 +2,9 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Link, useNavigate } from "react-router-dom";
 import { useClerk } from "@clerk/react";
 import { Bell, BellRing, Check, CircleHelp, CornerDownLeft, FileText, FolderKanban, Keyboard, LifeBuoy, LogOut, Search, ShieldCheck, UserCog } from "lucide-react";
-import { ROLE_LABELS, useCan } from "./MeContext";
+import { useCan } from "./MeContext";
 import { useLang } from "./lang";
+import { labelRole } from "../shared/constants";
 import { useFetch, useDebounced } from "../shared/hooks";
 import { Badge, Modal, useToast } from "../shared/ui";
 
@@ -41,6 +42,7 @@ function usePopover() {
 /* ---- attention items derived from the cached dashboard summary ---- */
 export function useAttention() {
   const can = useCan();
+  const { t } = useLang();
   const enabled = can("dashboard.view");
   const { data } = useFetch("/dashboard/summary", {}, { enabled });
   return useMemo(() => {
@@ -50,11 +52,29 @@ export function useAttention() {
     const escalated = inv.ESCALATED || 0;
     const active = Object.entries(inv).filter(([k]) => k !== "CLOSED").reduce((s, [, v]) => s + (v || 0), 0);
     const items = [];
-    if (high > 0 && (can("risk.view") || can("risk.run"))) items.push({ id: "risk", to: "/risk-queue", tone: "high", text: `${high} project${high === 1 ? "" : "s"} with a HIGH or CRITICAL risk signal`, sub: "Requires verification by a reviewer" });
-    if (escalated > 0 && can("investigation.view")) items.push({ id: "esc", to: "/investigations", tone: "crit", text: `${escalated} escalated investigation${escalated === 1 ? "" : "s"}`, sub: "Awaiting a senior decision" });
-    if (active > 0 && can("investigation.view")) items.push({ id: "inv", to: "/investigations", tone: "info", text: `${active} investigation${active === 1 ? "" : "s"} in progress`, sub: "Open, assigned or under review" });
+    if (high > 0 && (can("risk.view") || can("risk.run"))) {
+      items.push({
+        id: "risk", to: "/risk-queue", tone: "high",
+        text: t("attHighRiskText", { n: high, proj: t(high === 1 ? "attProjectSingle" : "attProjectPlural") }),
+        sub: t("attHighRiskSub"),
+      });
+    }
+    if (escalated > 0 && can("investigation.view")) {
+      items.push({
+        id: "esc", to: "/investigations", tone: "crit",
+        text: t("attEscalatedText", { n: escalated, inv: t(escalated === 1 ? "attInvSingle" : "attInvPlural") }),
+        sub: t("attEscalatedSub"),
+      });
+    }
+    if (active > 0 && can("investigation.view")) {
+      items.push({
+        id: "inv", to: "/investigations", tone: "info",
+        text: t("attInvActiveText", { n: active, inv: t(active === 1 ? "attInvSingle" : "attInvPlural") }),
+        sub: t("attInvActiveSub"),
+      });
+    }
     return { high, items };
-  }, [data, can]);
+  }, [data, can, t]);
 }
 
 /* ---- language toggle ---- */
@@ -101,7 +121,7 @@ export function NotificationsBell({ attention }) {
               {attention.items.map((it) => (
                 <li key={it.id}>
                   <Link to={it.to} onClick={() => pop.close(false)} className="tb-item">
-                    <Badge tone={it.tone}>{it.tone === "info" ? "Info" : it.tone === "crit" ? "Escalated" : "Review"}</Badge>
+                    <Badge tone={it.tone}>{it.tone === "info" ? t("attBadgeInfo") : it.tone === "crit" ? t("attBadgeCrit") : t("attBadgeReview")}</Badge>
                     <span><strong>{it.text}</strong><small>{it.sub}</small></span>
                   </Link>
                 </li>
@@ -156,13 +176,15 @@ export function ProfileMenu({ me, onShortcuts }) {
   const run = (fn) => () => { pop.setOpen(false); fn(); };
   const onBtnKey = (e) => { if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !pop.open) { e.preventDefault(); pop.setOpen(true); } };
 
+  const roleText = me?.role ? labelRole(me.role, lang) : t("commonNoRoleAssigned");
+
   return (
     <div className="tb-pop who" ref={pop.wrap} data-testid="current-user-info">
       <button type="button" ref={pop.btn} className="who-btn" aria-haspopup="menu" aria-expanded={pop.open} aria-controls={id}
         aria-label={`${t("profile")}: ${plainName(me) || ""}`} onClick={() => pop.setOpen((o) => !o)} onKeyDown={onBtnKey} data-testid="profile-menu-button">
         <span className="who-text">
           <span className="who-name">{plainName(me)}</span>
-          <span className="who-role" data-testid="current-user-role">{ROLE_LABELS[me?.role] || "No role assigned"}</span>
+          <span className="who-role" data-testid="current-user-role">{roleText}</span>
         </span>
         <span className="avatar" aria-hidden="true">{initialsOf(me)}</span>
       </button>
@@ -173,7 +195,7 @@ export function ProfileMenu({ me, onShortcuts }) {
             <div className="profile-id">
               <strong>{plainName(me)}</strong>
               {me?.display_name && <span className="profile-email">{me.email}</span>}
-              <Badge tone="accent">{ROLE_LABELS[me?.role] || "No role assigned"}</Badge>
+              <Badge tone="accent">{roleText}</Badge>
             </div>
           </div>
           <div className="profile-scope" role="none"><span>{t("scope")}</span>{scopeText(me, t)}</div>
@@ -314,9 +336,9 @@ export function SearchButton({ onClick }) {
 export function ShortcutsModal({ open, onClose }) {
   const { t } = useLang();
   const rows = [
-    [["Ctrl", "K"], "Search pages and projects (⌘ K on Mac)"], [["/"], "Open search"], [["?"], "Show this list"],
-    [["Esc"], "Close a menu, dialog or search"], [["↑", "↓"], "Move through menu and search results"], [["Enter"], "Open the highlighted result"],
-    [["Tab"], "Move to the next control; the first is Skip to main content"],
+    [["Ctrl", "K"], t("scCtrlK")], [["/"], t("scSlash")], [["?"], t("scQuestion")],
+    [["Esc"], t("scEsc")], [["↑", "↓"], t("scArrows")], [["Enter"], t("scEnter")],
+    [["Tab"], t("scTab")],
   ];
   return (
     <Modal open={open} onClose={onClose} title={t("shortcuts")} size="sm" testId="shortcuts-modal"
@@ -330,22 +352,22 @@ export function ShortcutsModal({ open, onClose }) {
   );
 }
 
-const ROLE_INFO = [
-  ["MP_OFFICE", "Recommends works for the constituency and follows progress across its districts."],
-  ["DISTRICT_AUTHORITY", "Reviews feasibility, sanctions works, records payments and assigns agencies."],
-  ["IMPLEMENTING_AGENCY", "Reports progress and uploads evidence for the works assigned to its agency."],
-  ["DISTRICT_AUDITOR", "Imports records, runs risk assessments and manages investigations."],
-  ["PLATFORM_ADMIN", "Manages users, scope and risk configuration. Does not review project data."],
+const ROLE_INFO_KEYS = [
+  ["MP_OFFICE", "roleInfoMp"],
+  ["DISTRICT_AUTHORITY", "roleInfoDistrict"],
+  ["IMPLEMENTING_AGENCY", "roleInfoAgency"],
+  ["DISTRICT_AUDITOR", "roleInfoAuditor"],
+  ["PLATFORM_ADMIN", "roleInfoAdmin"],
 ];
 export function RolesModal({ open, onClose }) {
-  const { t } = useLang();
+  const { lang, t } = useLang();
   return (
     <Modal open={open} onClose={onClose} title={t("roles")} testId="roles-modal"
       footer={<button type="button" className="btn btn-primary" onClick={onClose} data-autofocus>{t("close")}</button>}>
       <ul className="roles-list">
-        {ROLE_INFO.map(([r, text]) => <li key={r}><strong>{ROLE_LABELS[r]}</strong><span>{text}</span></li>)}
+        {ROLE_INFO_KEYS.map(([r, key]) => <li key={r}><strong>{labelRole(r, lang)}</strong><span>{t(key)}</span></li>)}
       </ul>
-      <p className="muted small"><ShieldCheck size={14} aria-hidden="true" style={{ verticalAlign: "-2px" }} /> Indicative summary. The server enforces access, and the interface only hides what you cannot use.</p>
+      <p className="muted small"><ShieldCheck size={14} aria-hidden="true" style={{ verticalAlign: "-2px" }} /> {t("roleInfoDisclaimer")}</p>
     </Modal>
   );
 }

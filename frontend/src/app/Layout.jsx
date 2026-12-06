@@ -10,12 +10,13 @@ import { AppFooter, BrandMark, Breadcrumbs, Spinner } from "../shared/ui";
 import "../shared/shell.css";
 
 export function SyntheticBanner() {
+  const { t } = useLang();
   return (
     <div className="top-stack">
       <div className="ribbon" aria-hidden="true" />
       <div className="synthetic-banner" data-testid="synthetic-data-banner" role="note">
         <ShieldAlert size={14} aria-hidden="true" />
-        <span>Synthetic data — not connected to government systems. Risk signals require human verification.</span>
+        <span>{t("syntheticBanner")}</span>
       </div>
     </div>
   );
@@ -37,10 +38,10 @@ function useIsDrawer() {
   return m;
 }
 
-function NavItem({ to, icon: Icon, label, testId, badge, rail }) {
+function NavItem({ to, icon: Icon, label, testId, badge, rail, badgeAria }) {
   return (
     <NavLink to={to} className={({ isActive }) => `nav-item${isActive ? " active" : ""}`} data-testid={testId} data-label={label} title={rail ? label : undefined}
-      aria-label={badge ? `${label}, ${badge} need attention` : undefined}>
+      aria-label={badge ? badgeAria : undefined}>
       <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
       <span className="nav-label">{label}</span>
       {badge > 0 && <span className="nav-badge" aria-hidden="true">{badge > 99 ? "99+" : badge}</span>}
@@ -50,7 +51,7 @@ function NavItem({ to, icon: Icon, label, testId, badge, rail }) {
 
 const SECTION_KEYS = { home: "home", dashboard: "dashboard", projects: "projects", "risk-queue": "riskQueue", investigations: "investigations", evidence: "evidence",
   ingestion: "ingestion", audit: "audit", users: "users", help: "help", map: "map", admin: "administration" };
-const DETAIL_LABELS = { projects: "Project", investigations: "Investigation", ingestion: "Import batch" };
+const DETAIL_KEYS = { projects: "detailProject", investigations: "detailInvestigation", ingestion: "detailIngestion" };
 
 function routeInfo(pathname, t, detailTitle) {
   const parts = pathname.split("/").filter(Boolean);
@@ -61,7 +62,7 @@ function routeInfo(pathname, t, detailTitle) {
     if (p === "home") return;
     const key = SECTION_KEYS[p];
     let label = key ? t(key) : null;
-    if (!label) label = i === 1 && DETAIL_LABELS[parts[0]] ? (detailTitle || DETAIL_LABELS[parts[0]]) : (p.length > 14 ? `${p.slice(0, 8)}…` : p);
+    if (!label) label = i === 1 && DETAIL_KEYS[parts[0]] ? (detailTitle || t(DETAIL_KEYS[parts[0]])) : (p.length > 14 ? `${p.slice(0, 8)}…` : p);
     crumbs.push({ label, to: p === "admin" && i === 0 ? undefined : acc });
   });
   if (crumbs.length === 1) crumbs[0] = { label: t("breadcrumbHome") };
@@ -123,7 +124,7 @@ export default function Layout() {
 
   // document title, route announcement and focus to the main heading on route change
   useEffect(() => {
-    document.title = `${title} · MPLADS Risk Intelligence`;
+    document.title = `${title} · ${t("appTitle")}`;
     setAnnounce(`${t("navigated")} ${title}`);
     if (first.current) { first.current = false; return undefined; }
     let tries = 0; let timer;
@@ -176,7 +177,10 @@ export default function Layout() {
       can("ingestion.upload") && { to: "/ingestion", icon: FileSpreadsheet, label: t("ingestion"), testId: "nav-ingestion" },
     ] },
     { label: t("intelligence"), items: [
-      (can("risk.view") || can("risk.run")) && { to: "/risk-queue", icon: ListOrdered, label: t("riskQueue"), testId: "nav-risk-queue", badge: attention.high },
+      (can("risk.view") || can("risk.run")) && {
+        to: "/risk-queue", icon: ListOrdered, label: t("riskQueue"), testId: "nav-risk-queue", badge: attention.high,
+        badgeAria: t("navBadgeAria", { label: t("riskQueue"), badge: attention.high }),
+      },
       (can("dashboard.view") || can("risk.view")) && { to: "/map", icon: MapIcon, label: t("map"), testId: "nav-map" },
       can("investigation.view") && { to: "/investigations", icon: SearchCheck, label: t("investigations"), testId: "nav-investigations" },
       can("evidence.view") && { to: "/evidence", icon: FileCheck2, label: t("evidence"), testId: "nav-evidence" },
@@ -196,10 +200,10 @@ export default function Layout() {
       <div className="shell-body">
         <aside className="sidebar" ref={asideRef} data-testid="sidebar" id="app-sidebar" aria-label={t("primary")}>
           <div className="brand">
-            <NavLink to="/home" className="brand-home" aria-label="MPLADS Risk Intelligence — go to Home" data-testid="brand-home">
+            <NavLink to="/home" className="brand-home" aria-label={t("brandHomeAria")} data-testid="brand-home">
               <BrandMark size={railOn ? 36 : 40} />
               <div className="brand-text">
-                <div className="brand-name">MPLADS Risk Intelligence</div>
+                <div className="brand-name">{t("appTitle")}</div>
                 <div className="brand-sub">{t("brandSub")}</div>
               </div>
             </NavLink>
@@ -209,7 +213,7 @@ export default function Layout() {
               </button>
             )}
           </div>
-          <nav className="nav" aria-label="Main">
+          <nav className="nav" aria-label={t("mainRegion")}>
             {groups.map((g) => (
               <div className="nav-group" key={g.label} role="group" aria-label={g.label}>
                 <div className="nav-group-label" aria-hidden="true">{g.label}</div>
@@ -248,7 +252,7 @@ export default function Layout() {
             <ProfileMenu me={me} onShortcuts={() => setShortcutsOpen(true)} />
           </header>
           <main className="main" id="main-content" data-testid="main-content">
-            <Suspense fallback={<div className="route-loading" aria-busy="true"><Spinner label="Loading page" /></div>}><Outlet /></Suspense>
+            <Suspense fallback={<div className="route-loading" aria-busy="true"><Spinner label={t("loadingPage")} /></div>}><Outlet /></Suspense>
           </main>
           <AppFooter />
         </div>

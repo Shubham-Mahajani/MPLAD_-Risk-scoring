@@ -2,29 +2,31 @@ import { Link } from "react-router-dom";
 import { SignOutButton } from "@clerk/react";
 import { Database, Gauge, Gavel, ListChecks, LockKeyhole, ShieldCheck, Upload } from "lucide-react";
 import { SyntheticBanner } from "./Layout";
+import { useLang } from "./lang";
 import { BrandMark, SkylineFooter } from "../shared/ui";
 
-const FEATURES = [
-  { icon: Database, title: "Organised project register", text: "Projects, payments and progress records in one scoped, searchable register with import history." },
-  { icon: Gauge, title: "Explainable risk signals", text: "Each detector shows what it saw, its coverage and caveats. Missing data is shown as low coverage, never as low risk." },
-  { icon: Gavel, title: "Investigations & evidence", text: "Open a review, attach evidence, and record reviewer decisions with a clear chain of custody." },
-  { icon: ListChecks, title: "Append-only audit trail", text: "Every consequential action is recorded with a hash so reviews can be reconstructed later." },
+const FEATURE_ITEMS = [
+  { icon: Database, titleKey: "gateTile1Title", textKey: "gateTile1Body" },
+  { icon: Gauge, titleKey: "gateTile2Title", textKey: "gateTile2Body" },
+  { icon: Gavel, titleKey: "gateTile3Title", textKey: "gateTile3Body" },
+  { icon: ListChecks, titleKey: "gateTile4Title", textKey: "gateTile4Body" },
 ];
 
-const STEPS = [
-  { icon: Upload, title: "Import records", text: "Upload a workbook, preview the changes and confirm only what you have verified." },
-  { icon: Gauge, title: "Review risk signals", text: "Work through the review queue, ordered by potential anomaly and data coverage." },
-  { icon: ShieldCheck, title: "Verify and decide", text: "A human reviewer verifies each item, records the outcome and attaches evidence." },
+const STEP_ITEMS = [
+  { icon: Upload, titleKey: "gateStep1Title", textKey: "gateStep1Body" },
+  { icon: Gauge, titleKey: "gateStep2Title", textKey: "gateStep2Body" },
+  { icon: ShieldCheck, titleKey: "gateStep3Title", textKey: "gateStep3Body" },
 ];
 
 function GateBar() {
+  const { t } = useLang();
   return (
     <div className="landing-nav">
       <div className="landing-brand">
         <BrandMark size={40} />
         <div>
-          <div className="brand-name">MPLADS Risk Intelligence</div>
-          <div className="brand-sub" style={{ color: "var(--muted)" }}>Audit-triage workspace</div>
+          <div className="brand-name">{t("appTitle")}</div>
+          <div className="brand-sub" style={{ color: "var(--muted)" }}>{t("brandSub")}</div>
         </div>
       </div>
     </div>
@@ -32,6 +34,7 @@ function GateBar() {
 }
 
 export function SignedOutHome() {
+  const { t } = useLang();
   return (
     <div className="landing" data-testid="signed-out-home">
       <SyntheticBanner />
@@ -39,27 +42,24 @@ export function SignedOutHome() {
         <div className="landing-brand">
           <BrandMark size={40} />
           <div>
-            <div className="brand-name">MPLADS Risk Intelligence</div>
-            <div className="brand-sub" style={{ color: "var(--muted)" }}>Audit-triage workspace</div>
+            <div className="brand-name">{t("appTitle")}</div>
+            <div className="brand-sub" style={{ color: "var(--muted)" }}>{t("brandSub")}</div>
           </div>
         </div>
-        <Link to="/sign-in" className="btn btn-ghost" data-testid="landing-nav-sign-in">Sign in</Link>
+        <Link to="/sign-in" className="btn btn-ghost" data-testid="landing-nav-sign-in">{t("gateSignIn")}</Link>
       </div>
       <div className="landing-body">
         <div className="landing-copy">
-          <p className="kicker">Public-works audit triage</p>
-          <h1 className="display">Risk signals for development works, <em>verified by people</em>.</h1>
-          <p className="lede">
-            A reviewer's workspace for constituency development works. It organises project, payment and progress
-            records, highlights items that may need verification, and keeps an append-only trail of every action.
-          </p>
+          <p className="kicker">{t("gateKicker")}</p>
+          <h1 className="display">{t("gateTitleStart")}<em>{t("gateTitleEm")}</em>{t("gateTitleEnd")}</h1>
+          <p className="lede">{t("gateLede")}</p>
           <ul className="landing-points">
-            <li>Risk signals are prompts for human review, never findings.</li>
-            <li>Access is limited to your assigned role, districts or agency.</li>
-            <li>This deployment uses fictional, clearly labelled data only.</li>
+            <li>{t("gatePoint1")}</li>
+            <li>{t("gatePoint2")}</li>
+            <li>{t("gatePoint3")}</li>
           </ul>
           <div className="landing-cta">
-            <Link to="/sign-in" className="btn btn-primary btn-lg" data-testid="landing-sign-in-btn">Sign in with your account</Link>
+            <Link to="/sign-in" className="btn btn-primary btn-lg" data-testid="landing-sign-in-btn">{t("gateSignInCta")}</Link>
           </div>
         </div>
         <div className="landing-ledger" aria-hidden="true">
@@ -74,68 +74,64 @@ export function SignedOutHome() {
       </div>
 
       <section className="landing-section alt" aria-labelledby="features-h">
-        <p className="kicker">What it does</p>
-        <h2 id="features-h">One workspace for review, evidence and accountability</h2>
-        <p className="lead">Built for MP offices, district authorities, implementing agencies and auditors, each seeing only what their role allows.</p>
+        <p className="kicker">{t("gateFeaturesKicker")}</p>
+        <h2 id="features-h">{t("gateWhatTitle")}</h2>
+        <p className="lead">{t("gateWhatLead")}</p>
         <div className="tile-grid">
-          {FEATURES.map(({ icon: Icon, title, text }) => (
-            <div className="tile" key={title}>
+          {FEATURE_ITEMS.map(({ icon: Icon, titleKey, textKey }) => (
+            <div className="tile" key={titleKey}>
               <span className="tile-icon"><Icon size={20} aria-hidden="true" /></span>
-              <h3>{title}</h3>
-              <p>{text}</p>
+              <h3>{t(titleKey)}</h3>
+              <p>{t(textKey)}</p>
             </div>
           ))}
         </div>
       </section>
 
       <section className="landing-section" aria-labelledby="how-h">
-        <p className="kicker">How it works</p>
-        <h2 id="how-h">From records to a reviewed decision</h2>
-        <p className="lead">Three steps, with a person in charge at every one.</p>
+        <p className="kicker">{t("gateHowKicker")}</p>
+        <h2 id="how-h">{t("gateHowTitle")}</h2>
+        <p className="lead">{t("gateHowLead")}</p>
         <div className="tile-grid">
-          {STEPS.map(({ icon: Icon, title, text }, i) => (
-            <div className="tile" key={title}>
+          {STEP_ITEMS.map(({ icon: Icon, titleKey, textKey }, i) => (
+            <div className="tile" key={titleKey}>
               <span className="tile-icon"><Icon size={20} aria-hidden="true" /></span>
-              <h3>{i + 1}. {title}</h3>
-              <p>{text}</p>
+              <h3>{i + 1}. {t(titleKey)}</h3>
+              <p>{t(textKey)}</p>
             </div>
           ))}
         </div>
       </section>
 
-      <section className="landing-section" style={{ paddingTop: 0 }} aria-label="Guardrails">
+      <section className="landing-section" style={{ paddingTop: 0 }} aria-label={t("gateGuardrailsAria")}>
         <div className="guardrail-note" data-testid="guardrail-note">
           <LockKeyhole size={22} aria-hidden="true" />
           <p>
-            <strong>Guardrails.</strong> This is decision-support software. A risk signal indicates a potential anomaly that
-            requires verification; it is not a fraud verdict. Data shown here is synthetic and the platform is not
-            connected to any government system.
+            <strong>{t("gateGuardrailsHeading")}</strong> {t("gateGuardrailBody")}
           </p>
         </div>
       </section>
 
       <SkylineFooter />
       <div className="footer-base">
-        <strong>MPLADS Risk Intelligence</strong> &middot; Synthetic demonstration data. &copy; {new Date().getFullYear()}
+        <strong>{t("appTitle")}</strong> &middot; {t("footerNote")} &copy; {new Date().getFullYear()}
       </div>
     </div>
   );
 }
 
 export function AwaitingAccess({ me }) {
+  const { t } = useLang();
   return (
     <div className="landing">
       <SyntheticBanner />
       <GateBar />
       <div className="gate-wrap">
         <div className="center-card" data-testid="awaiting-access-screen">
-          <p className="kicker">Access pending</p>
-          <h1>Your account is awaiting access</h1>
-          <p className="muted">
-            You are signed in as <strong>{me?.email}</strong>. The Platform Administrator must assign your role and
-            scope (districts or agency) before you can see any project data.
-          </p>
-          <SignOutButton><button className="btn btn-ghost" data-testid="awaiting-sign-out-btn">Sign out</button></SignOutButton>
+          <p className="kicker">{t("gateAwaitingKicker")}</p>
+          <h1>{t("gateAwaitingTitle")}</h1>
+          <p className="muted">{t("gateAwaitingBody", { email: me?.email || "" })}</p>
+          <SignOutButton><button className="btn btn-ghost" data-testid="awaiting-sign-out-btn">{t("signOut")}</button></SignOutButton>
         </div>
       </div>
       <SkylineFooter />
@@ -144,16 +140,17 @@ export function AwaitingAccess({ me }) {
 }
 
 export function AccountProblem({ error }) {
+  const { t } = useLang();
   return (
     <div className="landing">
       <SyntheticBanner />
       <GateBar />
       <div className="gate-wrap">
         <div className="center-card" data-testid="account-problem-screen">
-          <p className="kicker">Access unavailable</p>
-          <h1>{error?.code === "FORBIDDEN" ? "This account cannot access the workspace" : "Could not load your account"}</h1>
+          <p className="kicker">{t("gateProblemKicker")}</p>
+          <h1>{error?.code === "FORBIDDEN" ? t("gateProblemForbidden") : t("gateProblemGeneric")}</h1>
           <p className="muted">{error?.message}</p>
-          <SignOutButton><button className="btn btn-ghost" data-testid="problem-sign-out-btn">Sign out</button></SignOutButton>
+          <SignOutButton><button className="btn btn-ghost" data-testid="problem-sign-out-btn">{t("signOut")}</button></SignOutButton>
         </div>
       </div>
       <SkylineFooter />

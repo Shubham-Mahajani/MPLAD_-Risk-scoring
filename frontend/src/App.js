@@ -5,6 +5,7 @@ import { Show, SignIn, SignUp } from "@clerk/react";
 import ClerkAuthProvider from "./components/auth/ClerkAuthProvider";
 import Layout from "./app/Layout";
 import { MeProvider, useMe } from "./app/MeContext";
+import { useLang } from "./app/lang";
 import { AccountProblem, AwaitingAccess, SignedOutHome } from "./app/Gates";
 import { SyntheticBanner } from "./app/Layout";
 import { BrandMark, SkylineFooter, Spinner, ToastProvider } from "./shared/ui";
@@ -24,11 +25,12 @@ const EvidencePage = lazy(() => import("./features/evidence/EvidencePage"));
 // Pages owned by other agents may not exist yet: resolve them lazily from a context so a missing file never breaks the build.
 const optionalPages = require.context("./features", true, /^\.\/(home\/HomePage|help\/HelpPage|map\/MapPage)\.jsx?$/, "lazy");
 function ComingSoon({ name }) {
+  const { t } = useLang();
   return (
     <div className="page" data-testid="coming-soon">
       <h1>{name}</h1>
-      <p className="muted">This page is being prepared and will appear here soon.</p>
-      <Link to="/dashboard" className="btn btn-ghost">Go to the dashboard</Link>
+      <p className="muted">{t("comingSoonBody")}</p>
+      <Link to="/dashboard" className="btn btn-ghost">{t("goToDashboard")}</Link>
     </div>
   );
 }
@@ -48,7 +50,8 @@ const PreviewShell = PREVIEW ? require("./preview/PreviewShell").default : null;
 
 function Workspace() {
   const { me, error, loading } = useMe();
-  if (loading) return <div className="landing"><SyntheticBanner /><div className="gate-wrap"><div className="center-card"><Spinner label="Loading your access" /></div></div></div>;
+  const { t } = useLang();
+  if (loading) return <div className="landing"><SyntheticBanner /><div className="gate-wrap"><div className="center-card"><Spinner label={t("loadingAccess")} /></div></div></div>;
   if (error) return <AccountProblem error={error} />;
   if (me.access_pending) return <AwaitingAccess me={me} />;
   const home = me.permissions.some((p) => ["dashboard.view", "project.view", "audit.view"].includes(p)) ? "/home" : "/help";
@@ -77,6 +80,7 @@ function Workspace() {
 }
 
 function AuthPage({ children }) {
+  const { t } = useLang();
   return (
     <div className="auth-page">
       <SyntheticBanner />
@@ -84,8 +88,8 @@ function AuthPage({ children }) {
         <div className="auth-brand">
           <BrandMark size={44} />
           <div>
-            <div className="brand-name">MPLADS Risk Intelligence</div>
-            <div className="brand-sub">Audit-triage workspace</div>
+            <div className="brand-name">{t("appTitle")}</div>
+            <div className="brand-sub">{t("brandSub")}</div>
           </div>
         </div>
         {children}
