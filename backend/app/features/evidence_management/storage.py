@@ -25,6 +25,9 @@ class LocalStorage:
         p = self._path(key)
         return p.read_bytes() if p.is_file() else None
 
+    def delete(self, key: str) -> None:
+        self._path(key).unlink(missing_ok=True)
+
 
 class S3Storage:
     backend = StorageBackend.S3
@@ -41,6 +44,9 @@ class S3Storage:
             return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
         except self.client.exceptions.NoSuchKey:
             return None
+
+    def delete(self, key: str) -> None:
+        self.client.delete_object(Bucket=self.bucket, Key=key)
 
 
 def default_store():

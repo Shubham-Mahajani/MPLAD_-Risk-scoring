@@ -44,16 +44,19 @@ export default function InvestigationsPage() {
   const [filters, setFilters] = useState({ investigation_status: "", project_id: "", page: 1 });
   const [state, setState] = useState({ items: null, meta: null, error: null });
 
+  const allowed = can("investigation.view");
   const load = useCallback(() => {
+    if (!allowed) return;
     const params = { page: filters.page, page_size: 20 };
     if (filters.investigation_status) params.investigation_status = filters.investigation_status;
     if (filters.project_id.trim()) params.project_id = filters.project_id.trim();
     api.get("/investigations", { params })
       .then((r) => setState({ items: r.data.data, meta: r.data.meta, error: null }))
       .catch((e) => setState({ items: [], meta: null, error: errorMessage(e) }));
-  }, [api, filters]);
+  }, [api, filters, allowed]);
   useEffect(load, [load]);
 
+  if (!allowed) return <div className="page"><Empty title="Not permitted" testId="investigations-not-permitted">Your role does not have access to investigations.</Empty></div>;
   return (
     <div className="page" data-testid="investigations-page">
       <PageHeader kicker="Human review" title="Investigations">

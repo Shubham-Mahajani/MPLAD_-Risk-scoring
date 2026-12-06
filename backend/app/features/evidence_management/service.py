@@ -164,13 +164,18 @@ def upload(db: Session, user: User, *, filename: str, client_mime: str | None, d
                          source_description=source_description, document_date=document_date, is_reference_only=False,
                          storage_backend=store.backend, extracted_text=extract_text(ext, data),
                          is_synthetic=project.is_synthetic)
-    db.add(d)
-    db.flush()
-    ledger.record(db, user.id, "EVIDENCE_UPLOADED", "evidence", d.id,
-                  {"project_id": project.id, "investigation_id": inv_id, "sha256": digest, "file_size": len(data),
-                   "mime_type": d.mime_type, "original_filename": safe_name, "storage_backend": store.backend.value},
-                  project.district_id)
-    db.commit()
+    try:
+        db.add(d)
+        db.flush()
+        ledger.record(db, user.id, "EVIDENCE_UPLOADED", "evidence", d.id,
+                      {"project_id": project.id, "investigation_id": inv_id, "sha256": digest, "file_size": len(data),
+                       "mime_type": d.mime_type, "original_filename": safe_name, "storage_backend": store.backend.value},
+                      project.district_id)
+        db.commit()
+    except Exception:
+        db.rollback()
+        store.delete(key)
+        raise
     return to_dict(d)
 
 

@@ -25,12 +25,12 @@ def list_evidence(pg: Pagination = Depends(), project_id: str | None = None, inv
 
 
 @router.post("/evidence", status_code=201)
-async def upload_evidence(file: UploadFile = File(...), document_type: str = Form(..., min_length=2, max_length=100),
+def upload_evidence(file: UploadFile = File(...), document_type: str = Form(..., min_length=2, max_length=100),
                           project_id: str | None = Form(None), investigation_id: str | None = Form(None),
                           source_description: str | None = Form(None, max_length=2000),
                           document_date: date | None = Form(None),
                           user: User = Depends(require_permission("evidence.upload")), db: Session = Depends(get_db)):
-    data = await file.read(config.MAX_UPLOAD_BYTES + 1)
+    data = file.file.read(config.MAX_UPLOAD_BYTES + 1)
     if len(data) > config.MAX_UPLOAD_BYTES:
         raise ApiError(413, "FILE_TOO_LARGE", f"The file exceeds the {config.MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit.")
     return ok(service.upload(db, user, filename=file.filename or "", client_mime=file.content_type, data=data,

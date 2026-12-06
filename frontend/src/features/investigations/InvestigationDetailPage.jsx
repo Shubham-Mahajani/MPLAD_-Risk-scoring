@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { errorMessage, useApi } from "../../shared/api";
-import { ErrorNote, PageHeader, Spinner, Tag, formatDateTime, humanize } from "../../shared/ui";
+import { Empty, ErrorNote, PageHeader, Spinner, Tag, formatDateTime, humanize } from "../../shared/ui";
 import { useCan } from "../../app/MeContext";
 import RiskPanel from "../risk/RiskPanel";
 import EvidencePanel from "../evidence/EvidencePanel";
@@ -32,12 +32,15 @@ export default function InvestigationDetailPage() {
   const [inv, setInv] = useState(null);
   const [error, setError] = useState(null);
 
+  const allowed = can("investigation.view");
   const load = useCallback(() => {
+    if (!allowed) return;
     api.get(`/investigations/${investigationId}`).then((r) => { setInv(r.data.data); setError(null); }).catch((e) => setError(errorMessage(e)));
-  }, [api, investigationId]);
+  }, [api, investigationId, allowed]);
   useEffect(load, [load]);
 
   const back = <Link to="/investigations" className="back-link" data-testid="back-to-investigations"><ArrowLeft size={14} /> All investigations</Link>;
+  if (!allowed) return <div className="page">{back}<Empty title="Not permitted" testId="investigation-not-permitted">Your role does not have access to investigations.</Empty></div>;
   if (error) return <div className="page">{back}<ErrorNote error={error} testId="investigation-detail-error" /></div>;
   if (!inv) return <div className="page"><Spinner /></div>;
   const manage = can("investigation.manage") && inv.investigation_status !== "CLOSED";

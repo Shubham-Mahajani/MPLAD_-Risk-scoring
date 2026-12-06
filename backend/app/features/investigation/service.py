@@ -120,7 +120,7 @@ def _transition(db: Session, user: User, inv: Investigation, to: S, reason: str 
 def _log(db: Session, user: User, inv: Investigation, frm: S | None, to: S, reason: str | None) -> None:
     db.add(InvestigationStatusHistory(investigation_id=inv.id, from_status=frm.value if frm else None,
                                       to_status=to.value, changed_by_user_id=user.id, reason=reason))
-    text = f"Status changed {frm.value if frm else '—'} → {to.value}" + (f": {reason}" if reason else "")
+    text = (f"Status changed {frm.value} → {to.value}" if frm else "Investigation opened") + (f": {reason}" if reason and frm else "")
     db.add(InvestigationNote(investigation_id=inv.id, author_user_id=user.id, note_type=NoteType.SYSTEM_TRANSITION,
                              note_text=text, evidence_refs=[]))
 
@@ -184,6 +184,7 @@ def assign(db: Session, user: User, investigation_id: str, body) -> dict:
 def change_status(db: Session, user: User, investigation_id: str, body) -> dict:
     inv = get_visible(db, user, investigation_id, lock=True)
     frm = inv.investigation_status
+    _not_closed(inv)
     if body.to_status == S.CLOSED:
         raise ApiError(409, "INVALID_STATE_TRANSITION", "Close an investigation by recording its outcome.")
     if body.to_status not in TRANSITIONS[frm]:

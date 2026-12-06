@@ -1,0 +1,40 @@
+{
+  "summary": "Stage 1 Track B (Shubham) tested end-to-end against the preview. Pytest (unit + integration on mplads_test): 71/71 passed. A new live-API regression suite (13 tests, saved under /app/test_reports so no source files were touched) passed 13/13 after I fixed a wrong outcome enum value in my own test. It covers: create OPEN/ASSIGNED; OPEN->ASSIGNED blocked without a reviewer; the full status path ASSIGNED->UNDER_REVIEW->AWAITING_INFORMATION->UNDER_REVIEW->ESCALATED->UNDER_REVIEW; an invalid jump returns 409; PATCH to CLOSED returns 409 INVALID_STATE_TRANSITION; outcome with a short or whitespace-padded rationale returns 422; a valid outcome closes the case with closed_at set and project_status unchanged; after closing, notes/assign/status/outcome all return 409. Notes: SYSTEM_TRANSITION and unknown evidence_refs return 422. Detail response has all expected keys. Scope: Northbrook gets 404 on the Kestrel investigation, evidence and report. Authority can read but gets 403 on create/notes/status. IA/MP/admin get 403 on GET /investigations. Evidence: sha256 matches the file; download headers are correct; verify returns MATCH; .exe, bad magic bytes, a MIME/extension mismatch and an upload with no target all return 422. ia.kestrel2 uploading to a SYN-IA-001 project gets 404. IA cannot see or download investigation evidence or upload to an investigation (404). Audit verify returns valid=true for auditor/authority/admin and 403 for mp/ia. Reports: JSON keys, PDF (%PDF) and CSV (disclaimer line plus exact header) all correct. AI brief returns 503 ANALYSIS_FAILED with the standard envelope. UI: the auditor flow worked fully (create -> detail, assign, status move, note in timeline, evidence upload showing sha, ai-brief-error shown gracefully, PDF and JSON downloads, outcome closes the case and hides status, outcome and note forms). The authority detail page is read-only with evidence upload available; verify shows MATCH. IA has no Investigations nav link and /evidence works. No blocking bugs found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/v1/evidence", "issue": "The route is declared async def but calls the synchronous SQLAlchemy session and storage.put. This blocks the event loop while uploads are processed. Make it a sync def (read the file via file.file) or run service.upload in a threadpool."},
+      {"endpoint": "POST /api/v1/evidence", "issue": "The file is written to storage before db.commit. If the DB insert or the ledger write fails, an orphan blob is left behind. Delete it on exception."},
+      {"endpoint": "POST /investigations/{id}/outcome", "issue": "An outcome can be recorded straight from OPEN or ASSIGNED, skipping review. Confirm the contract allows this. If not, restrict it to UNDER_REVIEW/AWAITING_INFORMATION/ESCALATED."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "App routes /investigations", "issue": "There is no route guard. An IA user who types /investigations directly gets the page shell (header, filters) and then an API 403 error, instead of a not-permitted page or a redirect. The nav link is correctly hidden.", "selector": "[data-testid=investigations-page]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Evidence upload form (EvidencePanel / EvidencePage)", "issues": ["evidence-date-input uses the browser's native date picker (mm/dd/yyyy) instead of the design-system calendar"]},
+      {"screen": "Notes timeline", "issues": ["The first system note reads 'Status changed — → OPEN'. The dash plus arrow looks odd; use 'Investigation opened' when from_status is null"]}
+    ]
+  },
+  "test_report_links": ["/app/test_reports/shubham_stage1_api_test.py", "/app/test_reports/shubham_stage1_probe.py", "/app/test_reports/pytest/shubham_stage1.xml"],
+  "action_items": [
+    "Optional: make POST /evidence non-blocking (sync def or threadpool) and clean up stored blobs when the DB write fails",
+    "Optional: add a role route guard for /investigations and /investigations/:id for IA/MP/admin",
+    "Optional: confirm whether an outcome may be recorded straight from OPEN/ASSIGNED",
+    "Optional: replace the native date input with the shadcn calendar"
+  ],
+  "critical_code_review_comments": [
+    "investigation/service.change_status does not call _not_closed explicitly. It still returns 409 because TRANSITIONS[CLOSED] is empty, but the message is generic ('Cannot move from CLOSED to X').",
+    "evidence/service.list_for_investigation returns project-level evidence plus this case's evidence. Evidence attached to other investigations on the same project is excluded. This looks intentional; noted only.",
+    "CSV cell escaping prefixes '-' as a formula guard. Negative numeric values would also be prefixed; scores are non-negative today.",
+    "AI brief: the key is resolved before build_context, so a missing key fails fast. asyncio.run inside a sync route is fine because it runs in the threadpool."
+  ],
+  "updated_files": ["/app/test_reports/shubham_stage1_api_test.py (new, test-only)", "/app/test_reports/shubham_stage1_probe.py (new, test-only)", "No app source files modified"],
+  "success_rate": {"backend": "100% (71/71 pytest + 13/13 live API)", "frontend": "100% of requested flows (1 low-priority route-guard note)"},
+  "seed_data_creation": "Test data left in the preview mplads_dev DB. There are no DELETE endpoints and this was a read-only session, so nothing was removed. Investigations, all titled TEST_inv open / TEST_inv assigned / TEST_UI investigation: inv_05e3a233ab224531b13b1420f64c248d (CLOSED), inv_6aa516b0f64a4ac886945ec929527ed7 (UNDER_REVIEW, from an earlier partial run), inv_513c63dbd07142c48da89db3cdc415b7, inv_2b565f8730a44a6eae89b55b59b4ad66, inv_aa89b95d3e4748599e3191307b1e192d (CLOSED, UI). Evidence: TEST_ev.pdf (x2, attached to investigations), TEST_ia.txt evd_ccc026204566457480d84b9381d4d29e, TEST_auth.csv evd_57655b7c8b334edeb2f2a1360bbe4185, TEST_ui_ev.txt evd_9f53b161511b49d3a2d154113a368251. Audit events were appended by these actions. Sign-in tickets were regenerated via dev_test_users.py --tickets; tickets are single-use.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/test_reports && PREVIEW_URL=<preview> python -m pytest -q -p no:cacheprovider shubham_stage1_api_test.py (needs a fresh /tmp/dev_tokens.json). Valid outcome enums: SUBSTANTIATED_CONCERN, NOT_SUBSTANTIATED, INSUFFICIENT_EVIDENCE, REFERRED_FOR_FURTHER_REVIEW, CLOSED_ADMINISTRATIVELY. Clerk tickets are single-use: regenerate with `cd /app/backend && python /app/scripts/dev_test_users.py --tickets` before each UI login. Use page.context.browser.new_context() to log in several roles in one script. SYN-IA-001 = ia_1a269d794bbb47ae928e873d9354bee0. ai.brief is auditor-only, so authority sees no Generate button (by design). report.export is AUD+DA only; admin gets 403 on the CSV."
+}
