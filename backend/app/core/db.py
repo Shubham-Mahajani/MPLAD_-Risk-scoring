@@ -14,7 +14,11 @@ def sqlalchemy_url(url):
     return url
 
 
-engine = create_engine(sqlalchemy_url(DATABASE_URL), pool_pre_ping=True, pool_size=5, max_overflow=5)
+url = sqlalchemy_url(DATABASE_URL)
+connect_args = ({"keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 5}
+                if str(url).startswith("postgresql") else {})
+engine = create_engine(url, pool_pre_ping=True, pool_size=10, max_overflow=10, pool_recycle=300,
+                       connect_args=connect_args)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
