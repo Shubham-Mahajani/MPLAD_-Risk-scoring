@@ -10,6 +10,7 @@ DA, IA, AUD, MP, ADM = (Role.DISTRICT_AUTHORITY, Role.IMPLEMENTING_AGENCY, Role.
 
 # Phase-1 interpretation of RBAC_MATRIX.md: "Optional"/"If authorised" = denied until granted,
 # "Oversight" = read-only, "Limited support" = admin metadata-only access that is logged.
+# "Test only" (admin risk.run) = restricted to is_synthetic projects in the risk service.
 PERMISSIONS: dict[str, set[Role]] = {
     "project.create_recommendation": {MP},
     "project.view": {MP, DA, IA, AUD, ADM},
@@ -20,6 +21,8 @@ PERMISSIONS: dict[str, set[Role]] = {
     "ingestion.upload": {DA, AUD},
     "audit.view": ALL_ROLES,
     "users.manage": {ADM},
+    "risk.run": {AUD, ADM},
+    "risk.view": {AUD, DA},
     "reference.view": ALL_ROLES,
 }
 

@@ -77,8 +77,7 @@ def test_reupload_duplicate_and_confirm_refused():
     assert len(b["file_sha256"]) == 64
     codes = {(i["severity"], i["code"]) for i in b["issues"]}
     assert ("WARNING", "DUPLICATE_FILE") in codes
-    assert ("ERROR", "DUPLICATE_EXISTING") in codes
-    assert b["summary"]["accepted_rows"] == 0
+    assert b["summary"]["diff"]["projects"]["new"] == 0 and b["summary"]["can_confirm"] is False
     c = post("authority.kestrel", f"/ingestion/{b['id']}/confirm")
     assert c.status_code == 422 and c.json()["error"]["code"] == "VALIDATION_ERROR"
 

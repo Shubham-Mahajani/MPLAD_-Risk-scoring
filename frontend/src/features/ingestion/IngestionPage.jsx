@@ -4,6 +4,7 @@ import { CheckCircle2, Download, Upload } from "lucide-react";
 import { errorMessage, useApi } from "../../shared/api";
 import { Empty, ErrorNote, PageHeader, Spinner, Tag, formatDateTime, humanize } from "../../shared/ui";
 import IssuesTable from "./IssuesTable";
+import DiffPanel from "./DiffPanel";
 import { useCan } from "../../app/MeContext";
 
 function UploadBox({ onUploaded }) {
@@ -77,14 +78,17 @@ function BatchView({ batch, onConfirmed }) {
   const api = useApi();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [options, setOptions] = useState({ apply_updates: false, withdraw_missing: false });
   const s = batch.summary;
   const confirmed = batch.status === "CONFIRMED";
+  const newRows = s.diff ? Object.values(s.diff).reduce((n, c) => n + c.new, 0) : s.accepted_rows;
+  const created = s.created;
 
   const confirm = async () => {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post(`/ingestion/${batch.id}/confirm`);
+      const r = await api.post(`/ingestion/${batch.id}/confirm`, options);
       onConfirmed(r.data.data);
     } catch (err) {
       setError(errorMessage(err));
@@ -112,13 +116,16 @@ function BatchView({ batch, onConfirmed }) {
       </div>
       <SheetSummary sheets={s.sheets} />
       {s.blocking_errors?.length > 0 && <div className="error-note" data-testid="blocking-errors">{s.blocking_errors.join(" ")}</div>}
+      <DiffPanel batch={batch} options={options} setOptions={setOptions} confirmed={confirmed} />
       {confirmed ? (
-        <p className="notice ok" data-testid="batch-confirmed-note"><CheckCircle2 size={15} /> Imported {formatDateTime(batch.confirmed_at)}. Rejected rows were not saved; existing records were not overwritten.</p>
+        <p className="notice ok" data-testid="batch-confirmed-note"><CheckCircle2 size={15} /> Confirmed {formatDateTime(batch.confirmed_at)}.
+          {created && ` Created ${["projects", "payments", "progress", "documents"].reduce((n, k) => n + (created[k] || 0), 0)} records, updated ${created.updated || 0}, withdrawn ${created.withdrawn || 0}, conflicts skipped ${created.conflicting_skipped || 0}.`}
+          {" "}Rejected rows were not saved.</p>
       ) : (
         <div className="confirm-bar">
-          <p className="small muted">Confirming imports only the accepted rows, in one transaction. Rejected rows are reported, never saved.</p>
+          <p className="small muted">Confirming adds {newRows} new records{options.apply_updates ? ", applies the selected updates" : ""}{options.withdraw_missing ? ", marks missing records withdrawn" : ""} in one transaction. Rejected rows are never saved.</p>
           <button className="btn btn-primary" disabled={!s.can_confirm || busy} onClick={confirm} data-testid="ingestion-confirm-btn">
-            {busy ? "Importing…" : `Confirm import of ${s.accepted_rows} rows`}
+            {busy ? "Importing…" : "Confirm import"}
           </button>
         </div>
       )}

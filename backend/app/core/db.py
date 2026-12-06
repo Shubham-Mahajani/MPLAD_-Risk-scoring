@@ -4,7 +4,9 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from app.core.config import DATABASE_URL
 
 
-def sqlalchemy_url(url: str) -> str:
+def sqlalchemy_url(url):
+    if not isinstance(url, str):
+        return url
     if url.startswith("postgres://"):
         url = "postgresql://" + url[len("postgres://"):]
     if url.startswith("postgresql://"):

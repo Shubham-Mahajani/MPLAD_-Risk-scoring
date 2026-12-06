@@ -1,4 +1,5 @@
 """RBAC_MATRIX.md required tests, against a real PostgreSQL test database (TEST_DATABASE_URL)."""
+import functools
 import io
 import uuid
 
@@ -56,6 +57,7 @@ def make_user(key, role, jurisdictions=(), agency_src=None, active=True):
     return {"x-test-user": f"test_{key}_{RUN}"}
 
 
+@functools.lru_cache(maxsize=1)
 def workbook() -> bytes:
     wb = Workbook()
     ws = wb.active
@@ -157,9 +159,8 @@ def test_double_confirm_and_duplicate_reimport(client, world):
     assert r.status_code == 409 and r.json()["error"]["code"] == "INVALID_STATE_TRANSITION"
     r = client.post("/api/v1/ingestion/preview", headers=world["auth_k"], files={"file": ("t.xlsx", workbook(), "x")})
     data = r.json()["data"]
-    assert data["summary"]["accepted_rows"] == 0
     assert any(i["code"] == "DUPLICATE_FILE" for i in data["issues"])
-    assert any(i["code"] == "DUPLICATE_EXISTING" for i in data["issues"])
+    assert data["summary"]["diff"]["projects"]["unchanged"] == 2 and data["summary"]["can_confirm"] is False
     assert client.post(f"/api/v1/ingestion/{data['id']}/confirm", headers=world["auth_k"]).status_code == 422
 
 
@@ -204,3 +205,75 @@ def test_audit_events_are_append_only(client, world):
     for prev, cur in zip(ordered, ordered[1:]):
         if cur["sequence"] == prev["sequence"] + 1:
             assert cur["previous_event_hash"] == prev["event_hash"]
+
+
+def corrected_workbook() -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Projects"
+    ws.append(["project_id", "title", "description", "category", "state", "district", "sanctioned_amount",
+               "quantity", "unit_of_measure", "project_status"])
+    ws.append([f"T-{RUN}-1", "Hall K", "d", "c", "Synthetic State Aranya", "Kestrel District", 1500, 5, "sqm", "SANCTIONED"])
+    ws.append([f"T-{RUN}-3", "Hall K3", "d", "c", "Synthetic State Aranya", "Kestrel District", 900, 5, "sqm", "SANCTIONED"])
+    pays = wb.create_sheet("Payments")
+    pays.append(["payment_id", "project_id", "amount", "payment_date"])
+    pays.append([f"TP-{RUN}-1", f"T-{RUN}-1", 450, "2025-02-01"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_import_diff_updates_and_withdrawals(client, world):
+    h = world["auth_k"]
+    other = make_user("auth_k2", Role.DISTRICT_AUTHORITY, ["Kestrel District"])
+    first = client.post("/api/v1/ingestion/preview", headers=h, files={"file": ("c.xlsx", corrected_workbook(), "x")}).json()["data"]
+    stale = client.post("/api/v1/ingestion/preview", headers=other, files={"file": ("c.xlsx", corrected_workbook(), "x")}).json()["data"]
+    d = first["summary"]["diff"]
+    assert d["projects"] == {"new": 1, "updated": 1, "unchanged": 0, "conflicting": 0, "removed": 1}
+    assert d["payments"]["updated"] == 1
+    change = first["diff"]["projects"]["updated"][0]["changes"][0]
+    assert change["field"] == "sanctioned_amount" and change["incoming"] == "1500"
+    r = client.post(f"/api/v1/ingestion/{first['id']}/confirm", headers=h,
+                    json={"apply_updates": True, "withdraw_missing": True})
+    assert r.status_code == 200, r.text
+    created = r.json()["data"]["summary"]["created"]
+    assert created["updated"] == 2 and created["withdrawn"] == 1 and created["projects"] == 1
+    p1 = client.get(f"/api/v1/projects/{world['p1']}", headers=h).json()["data"]
+    assert p1["sanctioned_amount"] == "1500.00" and p1["version"] == 2
+    active = [p["id"] for p in client.get("/api/v1/projects?page_size=100", headers=h).json()["data"]]
+    withdrawn = [p["id"] for p in client.get("/api/v1/projects?record_status=WITHDRAWN", headers=h).json()["data"]]
+    assert world["p2"] not in active and world["p2"] in withdrawn
+    events = client.get("/api/v1/audit-events?action=RECORD_UPDATED_BY_IMPORT", headers=world["admin"]).json()["data"]
+    assert any(e["entity_id"] == world["p1"] for e in events)
+    with SessionLocal() as db:
+        from app.features.ingestion.models import RecordVersion
+        v = db.scalar(select(RecordVersion).where(RecordVersion.entity_id == world["p1"]))
+        assert v.previous_values["sanctioned_amount"] == "1000.00" and v.change_type == "UPDATED"
+    r = client.post(f"/api/v1/ingestion/{stale['id']}/confirm", headers=other, json={"apply_updates": True})
+    assert r.status_code == 409
+
+
+def test_risk_engine_permissions_and_queue(client, world):
+    from app.features.risk_analysis.seed import seed_risk_config
+    with SessionLocal() as db:
+        seed_risk_config(db)
+    r = client.post("/api/v1/risk-assessments", headers=world["aud_k"], json={})
+    assert r.status_code == 201, r.text
+    assert r.json()["data"]["scoring_config_version"] == "demo-v2"
+    for who in ("auth_k", "mp", "ia_1"):
+        assert client.post("/api/v1/risk-assessments", headers=world[who], json={}).status_code == 403
+    for who in ("mp", "ia_1", "admin"):
+        assert client.get("/api/v1/risk-queue", headers=world[who]).status_code == 403
+    q = client.get("/api/v1/risk-queue", headers=world["auth_k"]).json()
+    assert q["meta"]["total"] >= 1
+    item = q["data"][0]
+    assert {d["detector_type"] for d in item["detectors"]} == {"COST_OUTLIER", "PAYMENT_PROGRESS_GAP", "DUPLICATE_SCOPE",
+                                                              "CONTRACTOR_CONCENTRATION"}
+    assert all(d["normalised_score"] is None for d in item["detectors"] if not d["available"])
+    assert client.get("/api/v1/risk-queue", headers=world["aud_n"]).json()["meta"]["total"] == 0
+    assert client.get(f"/api/v1/risk-assessments/{item['id']}", headers=world["aud_n"]).status_code == 404
+    again = client.post("/api/v1/risk-assessments", headers=world["aud_k"], json={"project_ids": [item["project_id"]]}).json()
+    detail = client.get(f"/api/v1/risk-assessments/{again['data']['assessment_ids'][0]}", headers=world["aud_k"]).json()["data"]
+    assert detail["assessment_version"] == item["assessment_version"] + 1
+    assert detail["input_snapshot_hash"] == item["input_snapshot_hash"]
+    assert client.post("/api/v1/risk-assessments", headers=world["admin"], json={}).status_code == 201

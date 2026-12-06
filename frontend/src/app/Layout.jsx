@@ -1,6 +1,6 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { UserButton } from "@clerk/react";
-import { FileSpreadsheet, FolderKanban, ScrollText, ShieldAlert, Users } from "lucide-react";
+import { FileSpreadsheet, FolderKanban, ListOrdered, ScrollText, ShieldAlert, Users } from "lucide-react";
 import { ROLE_LABELS, useCan, useMe } from "./MeContext";
 
 export function SyntheticBanner() {
@@ -37,6 +37,7 @@ export default function Layout() {
           </div>
           <nav className="nav">
             {can("project.view") && <NavItem to="/projects" icon={FolderKanban} label="Project register" testId="nav-projects" />}
+            {(can("risk.view") || can("risk.run")) && <NavItem to="/risk-queue" icon={ListOrdered} label="Risk review queue" testId="nav-risk-queue" />}
             {can("ingestion.upload") && <NavItem to="/ingestion" icon={FileSpreadsheet} label="Data ingestion" testId="nav-ingestion" />}
             {can("audit.view") && <NavItem to="/audit" icon={ScrollText} label="Audit trail" testId="nav-audit" />}
             {can("users.manage") && <NavItem to="/admin/users" icon={Users} label="Users & access" testId="nav-admin-users" />}

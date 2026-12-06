@@ -55,6 +55,7 @@ class Result:
     accepted: dict = field(default_factory=lambda: {s: [] for s in SHEET_ORDER})
     sheet_stats: dict = field(default_factory=dict)
     blocking: list = field(default_factory=list)
+    file_ids: dict = field(default_factory=dict)
 
     def add(self, sheet, row, column, severity, code, message):
         self.issues.append({"sheet": sheet, "row": row, "column": column, "severity": severity.value,
@@ -172,10 +173,6 @@ def _dup(seen: set, existing, value, rc: RowCheck, col: str, label: str) -> bool
         rc.issue(col, Severity.ERROR, "DUPLICATE_ID", f"{label} '{value}' appears more than once in this file.")
         return True
     seen.add(value)
-    if value in existing:
-        rc.issue(col, Severity.ERROR, "DUPLICATE_EXISTING",
-                 f"{label} '{value}' already exists. Existing records are never overwritten.")
-        return True
     return False
 
 
@@ -380,6 +377,11 @@ def validate(sheets: dict, ctx: Context, ignored_sheets: list[str]) -> Result:
     for name in ignored_sheets:
         result.add(name, None, None, Severity.INFO, "IGNORED_SHEET", f"Sheet '{name}' is not part of the import and was ignored.")
     usable = {name: _check_sheet_columns(result, name, sheets.get(name)) for name in SHEET_ORDER}
+    id_cols = {"projects": "project_id", "payments": "payment_id", "progress": "progress_id",
+               "documents": "document_id", "contractors": "contractor_id"}
+    for name, col in id_cols.items():
+        if usable[name]:
+            result.file_ids[name] = {str(r.values[col]).strip() for r in sheets[name].rows if r.values.get(col) is not None}
     file_contractors: set = set()
     file_projects: set = set()
     all_projects = set()

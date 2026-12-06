@@ -116,5 +116,32 @@ def build():
     print(f"Wrote {OUT} and {PUBLIC_COPY}")
 
 
+def build_corrected():
+    """A corrected re-submission: one changed amount, one changed payment, one new project, one omitted project."""
+    from openpyxl import load_workbook
+    wb = load_workbook(OUT)
+    ws = wb["Projects"]
+    ws.cell(1, 1).value  # header row untouched
+    for row in list(ws.iter_rows(min_row=2)):
+        if row[0].value == "SYN-P-0001":
+            row[6].value = round(row[6].value * 1.1, -2)
+        if row[0].value == "SYN-P-0005":
+            ws.delete_rows(row[0].row)
+    ws.append(["SYN-P-0061", "Community hall extension — Ward 3, Kestrel (synthetic)", "Synthetic correction example.",
+               "Community Infrastructure", "Synthetic State Aranya", "Kestrel District", 2500000, 2550000, 140, "sqm",
+               "SANCTIONED", 12.5, 75.5, "2025-09-01", "2026-03-01", "SYN-IA-001", "Synthetic locality 7"])
+    pays = wb["Payments"]
+    for row in pays.iter_rows(min_row=2):
+        if row[1].value == "SYN-P-0001":
+            row[2].value = round(row[2].value + 5000, 2)
+            break
+    wb["README"].append(["CORRECTED VERSION: changes SYN-P-0001 and one of its payments, adds SYN-P-0061, omits SYN-P-0005."])
+    out = OUT.with_name("synthetic_mplads_workbook_corrected.xlsx")
+    wb.save(out)
+    shutil.copy(out, PUBLIC_COPY.with_name(out.name))
+    print(f"Wrote {out}")
+
+
 if __name__ == "__main__":
     build()
+    build_corrected()

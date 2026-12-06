@@ -14,7 +14,7 @@ from app.features.project_management.models import (ImplementingAgency, Jurisdic
 from app.shared.base import jsonable, new_id, row_dict, utcnow
 from app.shared.enums import AssignmentStatus, JurisdictionType, ProjectStatus, Role
 
-PROJECT_FIELDS = ["id", "source_namespace", "source_project_id", "title", "category", "district_id", "location_name",
+PROJECT_FIELDS = ["id", "record_status", "version", "source_namespace", "source_project_id", "title", "category", "district_id", "location_name",
                   "sanctioned_amount", "estimated_amount", "quantity", "unit_of_measure", "project_status",
                   "implementing_agency_id", "start_date", "expected_end_date", "is_synthetic", "created_at"]
 DETAIL_FIELDS = PROJECT_FIELDS + ["description", "latitude", "longitude", "specifications", "recommended_at",
@@ -61,7 +61,7 @@ def _project_summary(p: Project, user: User) -> dict:
 
 
 def list_projects(db: Session, user: User, filters: dict, offset: int, limit: int) -> tuple[list[dict], int]:
-    clauses = [visibility_clause(db, user)]
+    clauses = [visibility_clause(db, user), Project.record_status == (filters.get("record_status") or "ACTIVE")]
     if filters.get("q"):
         like = f"%{filters['q'].strip()}%"
         clauses.append(or_(Project.title.ilike(like), Project.source_project_id.ilike(like)))
@@ -106,21 +106,26 @@ def project_detail(db: Session, user: User, project_id: str) -> dict:
         pays = db.scalars(select(Payment).where(Payment.project_id == p.id).order_by(Payment.payment_date)).all()
         data["payments"] = [{**row_dict(x, ["id", "source_payment_id", "amount", "payment_date", "payment_stage",
                                             "invoice_reference", "description", "ingestion_batch_id",
-                                            "source_row_reference", "is_synthetic"]),
+                                            "source_row_reference", "is_synthetic", "record_status", "version"]),
                              "contractor": ({"id": x.contractor.id, "source_contractor_id": x.contractor.source_contractor_id,
                                              "name": x.contractor.name} if x.contractor else None)} for x in pays]
-        data["payments_total"] = jsonable(sum((x.amount for x in pays), start=0) if pays else None)
+        active = [x.amount for x in pays if x.record_status == "ACTIVE"]
+        data["payments_total"] = jsonable(sum(active, start=0) if active else None)
     if can(user.role, "project.view_progress"):
         prog = db.scalars(select(ProgressUpdate).where(ProgressUpdate.project_id == p.id)
                           .order_by(ProgressUpdate.progress_date)).all()
         data["progress_updates"] = [row_dict(x, ["id", "source_progress_id", "reported_physical_progress",
                                                  "progress_date", "milestone", "verification_status",
-                                                 "ingestion_batch_id", "source_row_reference"]) for x in prog]
+                                                 "ingestion_batch_id", "source_row_reference", "record_status",
+                                                 "version"]) for x in prog]
     if can(user.role, "project.view_documents"):
         docs = db.scalars(select(EvidenceDocument).where(EvidenceDocument.project_id == p.id)).all()
         data["documents"] = [row_dict(d, ["id", "source_document_id", "document_type", "original_filename",
                                           "document_date", "source_description", "is_reference_only", "sha256",
-                                          "version"]) for d in docs]
+                                          "version", "record_status"]) for d in docs]
+    if can(user.role, "risk.view"):
+        from app.features.risk_analysis.service import latest_for_project
+        data["latest_assessment"] = latest_for_project(db, p.id)
     if p.ingestion_batch_id:
         b = db.get(IngestionBatch, p.ingestion_batch_id)
         data["source_batch"] = row_dict(b, ["id", "original_filename", "file_sha256", "uploaded_at", "status",

@@ -25,3 +25,8 @@ def run_startup_tasks() -> None:
             created = seed_reference_data(db)
             if created:
                 log.info("Seeded synthetic reference data: %s", created)
+    from app.features.risk_analysis.seed import seed_risk_config
+    with SessionLocal() as db:
+        created = seed_risk_config(db)
+        if created:
+            log.info("Seeded risk configuration: %s", created)

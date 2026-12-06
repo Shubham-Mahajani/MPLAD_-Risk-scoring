@@ -29,4 +29,5 @@ class EvidenceDocument(Base):
     is_reference_only: Mapped[bool] = mapped_column(Boolean, default=True)
     ingestion_batch_id: Mapped[str | None] = mapped_column(ForeignKey("ingestion_batches.id"), index=True)
     source_row_reference: Mapped[str | None] = mapped_column(String(100))
+    record_status: Mapped[str] = mapped_column(String(20), default="ACTIVE", server_default="ACTIVE")
     is_synthetic: Mapped[bool] = mapped_column(Boolean, default=True)

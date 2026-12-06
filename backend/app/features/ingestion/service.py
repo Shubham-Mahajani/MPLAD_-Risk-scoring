@@ -1,4 +1,5 @@
 import hashlib
+import json
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -8,8 +9,8 @@ from app.core.errors import ApiError
 from app.core.rbac import scoped_district_ids
 from app.features.auth.models import User
 from app.features.evidence_management.models import EvidenceDocument
-from app.features.ingestion import reader, validator
-from app.features.ingestion.models import IngestionBatch
+from app.features.ingestion import differ, reader, validator
+from app.features.ingestion.models import IngestionBatch, RecordVersion
 from app.features.ledger import service as ledger
 from app.features.project_management.models import (Contractor, ImplementingAgency, Jurisdiction, Payment,
                                                     ProgressUpdate, Project, ProjectAssignment)
@@ -18,6 +19,7 @@ from app.shared.enums import AssignmentStatus, BatchStatus, JurisdictionType, Pr
 
 NAMESPACE = "WORKBOOK"
 MAX_RETURNED_ISSUES = 2000
+ENTITY = {"projects": "project", "payments": "payment", "progress": "progress_update", "documents": "evidence_document"}
 BATCH_FIELDS = ["id", "original_filename", "file_sha256", "hash_algorithm", "file_size", "mime_type", "uploaded_by",
                 "uploaded_at", "status", "accepted_rows", "rejected_rows", "warning_count", "confirmed_by",
                 "confirmed_at"]
@@ -49,22 +51,32 @@ def _run_validation(db: Session, user: User, ext: str, data: bytes):
         sheets, ignored = reader.read_file(ext, data)
     except reader.FileRejected as e:
         raise ApiError(422, e.code, e.message)
-    result = validator.validate(sheets, _context(db, user), ignored)
-    return result, validator.summarise(result)
+    ctx = _context(db, user)
+    result = validator.validate(sheets, ctx, ignored)
+    summary = validator.summarise(result)
+    diff = differ.build(db, result.accepted, result.file_ids, ctx.allowed_district_ids)
+    counts = differ.summary(diff)
+    summary["diff"] = counts
+    actionable = (sum(counts[s][c] for s in counts for c in ("new", "updated", "removed"))
+                  + len(result.accepted["contractors"]))
+    summary["can_confirm"] = not result.blocking and actionable > 0
+    return result, summary, diff
 
 
 def _batch_payload(batch: IngestionBatch, include_issues: bool = True) -> dict:
     data = row_dict(batch, BATCH_FIELDS)
     summary = batch.validation_summary or {}
-    data["summary"] = {k: v for k, v in summary.items() if k not in ("issues", "preview_projects")}
+    data["summary"] = {k: v for k, v in summary.items() if k not in ("issues", "preview_projects", "diff_detail")}
+    data["confirm_options"] = batch.confirm_options
     if include_issues:
         data["issues"] = summary.get("issues", [])
         data["issues_truncated"] = summary.get("issues_truncated", False)
         data["preview_projects"] = summary.get("preview_projects", [])
+        data["diff"] = summary.get("diff_detail")
     return data
 
 
-def _store_summary(batch: IngestionBatch, result, summary: dict, duplicate_of: str | None):
+def _store_summary(batch: IngestionBatch, result, summary: dict, diff: dict, duplicate_of: str | None):
     issues = result.issues
     if duplicate_of:
         issues = [{"sheet": None, "row": None, "column": None, "severity": "WARNING", "code": "DUPLICATE_FILE",
@@ -74,7 +86,9 @@ def _store_summary(batch: IngestionBatch, result, summary: dict, duplicate_of: s
     summary["issues_truncated"] = len(issues) > MAX_RETURNED_ISSUES
     summary["preview_projects"] = [{k: jsonable(v) for k, v in r.items() if k != "original_values"}
                                    for r in result.accepted["projects"][:25]]
+    summary["diff_detail"] = json.loads(json.dumps(differ.public_view(diff), default=jsonable))
     batch.validation_summary = summary
+    batch.diff_fingerprint = differ.fingerprint(diff)
     batch.accepted_rows, batch.rejected_rows = summary["accepted_rows"], summary["rejected_rows"]
     batch.warning_count = summary["warning_count"]
 
@@ -85,18 +99,19 @@ def preview(db: Session, user: User, filename: str, content_type: str | None, da
     except reader.FileRejected as e:
         raise ApiError(413 if e.code == "FILE_TOO_LARGE" else 422, e.code, e.message)
     sha = hashlib.sha256(data).hexdigest()
-    result, summary = _run_validation(db, user, ext, data)
+    result, summary, diff = _run_validation(db, user, ext, data)
     duplicate_of = db.scalar(select(IngestionBatch.id).where(IngestionBatch.file_sha256 == sha,
                                                              IngestionBatch.status == BatchStatus.CONFIRMED).limit(1))
     batch = IngestionBatch(original_filename=filename[:300], file_sha256=sha, file_size=len(data),
                            mime_type=content_type, original_file=data, uploaded_by=user.id,
                            status=BatchStatus.PREVIEWED)
-    _store_summary(batch, result, summary, duplicate_of)
+    _store_summary(batch, result, summary, diff, duplicate_of)
     db.add(batch)
     db.flush()
     ledger.record(db, user.id, "INGESTION_PREVIEWED", "ingestion_batch", batch.id,
                   {"filename": batch.original_filename, "file_sha256": sha, "file_size": len(data),
-                   "accepted_rows": batch.accepted_rows, "rejected_rows": batch.rejected_rows})
+                   "accepted_rows": batch.accepted_rows, "rejected_rows": batch.rejected_rows,
+                   "diff": summary["diff"]})
     db.commit()
     return _batch_payload(batch)
 
@@ -126,7 +141,70 @@ def list_batches(db: Session, user: User, offset: int, limit: int) -> tuple[list
     return [_batch_payload(b, include_issues=False) for b in rows], total
 
 
-def _persist(db: Session, user: User, batch: IngestionBatch, accepted: dict) -> dict:
+def _snapshot(obj, sheet: str) -> dict:
+    cols = [c.key for c in obj.__table__.columns if c.key not in ("original_file",)]
+    return {c: jsonable(getattr(obj, c)) for c in cols}
+
+
+def _version(db, user, batch, sheet, obj, change_type, changes):
+    db.add(RecordVersion(entity_type=ENTITY[sheet], entity_id=obj.id, source_id=getattr(obj, differ.SOURCE_KEY[sheet]),
+                         version=obj.version, change_type=change_type,
+                         previous_values=json.loads(json.dumps(_snapshot(obj, sheet), default=jsonable)),
+                         changes=changes, previous_batch_id=obj.ingestion_batch_id, batch_id=batch.id,
+                         file_sha256=batch.file_sha256, changed_by=user.id))
+    obj.version = (obj.version or 1) + 1
+
+
+def _jurisdiction_of(db, sheet, obj):
+    return obj.district_id if sheet == "projects" else db.scalar(select(Project.district_id).where(Project.id == obj.project_id))
+
+
+def _apply_updates(db, user, batch, diff, contractor_ids) -> int:
+    count = 0
+    for sheet in differ.SHEETS:
+        model = differ.MODEL[sheet]
+        for e in diff[sheet]["updated"]:
+            obj = db.get(model, e["entity_id"])
+            rec = e["record"]
+            _version(db, user, batch, sheet, obj, "UPDATED", e["changes"])
+            for ch in e["changes"]:
+                f = ch["field"]
+                if f == "contractor_id":
+                    setattr(obj, f, contractor_ids.get(rec["source_contractor_id"]))
+                elif f == "source_description":
+                    obj.source_description = rec["description"]
+                else:
+                    setattr(obj, f, ProjectStatus(rec[f]) if f == "project_status" else rec[f])
+            obj.ingestion_batch_id = batch.id
+            obj.source_row_reference = f"{sheet.capitalize()}!{rec['row']}"
+            if hasattr(obj, "original_values") and rec.get("original_values"):
+                obj.original_values = rec["original_values"]
+            db.flush()
+            ledger.record(db, user.id, "RECORD_UPDATED_BY_IMPORT", ENTITY[sheet], obj.id,
+                          {"batch_id": batch.id, "source_id": e["source_id"], "changes": e["changes"],
+                           "new_version": obj.version}, _jurisdiction_of(db, sheet, obj))
+            count += 1
+    return count
+
+
+def _withdraw(db, user, batch, diff) -> int:
+    count = 0
+    for sheet in differ.SHEETS:
+        model = differ.MODEL[sheet]
+        for e in diff[sheet]["removed"]:
+            obj = db.get(model, e["entity_id"])
+            _version(db, user, batch, sheet, obj, "WITHDRAWN", [{"field": "record_status", "current": "ACTIVE",
+                                                               "incoming": "WITHDRAWN"}])
+            obj.record_status = "WITHDRAWN"
+            db.flush()
+            ledger.record(db, user.id, "RECORD_WITHDRAWN_BY_IMPORT", ENTITY[sheet], obj.id,
+                          {"batch_id": batch.id, "source_id": e["source_id"], "new_version": obj.version},
+                          _jurisdiction_of(db, sheet, obj))
+            count += 1
+    return count
+
+
+def _persist(db: Session, user: User, batch: IngestionBatch, accepted: dict, diff: dict, options: dict) -> dict:
     contractor_ids = dict(db.execute(select(Contractor.source_contractor_id, Contractor.id)).all())
     for c in accepted["contractors"]:
         obj = Contractor(source_contractor_id=c["source_contractor_id"], name=c["name"],
@@ -138,12 +216,12 @@ def _persist(db: Session, user: User, batch: IngestionBatch, accepted: dict) -> 
     project_ids = dict(db.execute(select(Project.source_project_id, Project.id)
                                   .where(Project.source_namespace == NAMESPACE)).all())
     assignments = 0
-    for p in accepted["projects"]:
-        fields = {k: v for k, v in p.items() if k not in ("row", "implementing_agency_id")}
+    for e in diff["projects"]["new"]:
+        p = e["record"]
+        fields = {k: v for k, v in p.items() if k not in ("row", "implementing_agency_id", "project_status")}
         obj = Project(source_namespace=NAMESPACE, ingestion_batch_id=batch.id, source_row_reference=f"Projects!{p['row']}",
                       project_status=ProjectStatus(p["project_status"]), created_by_user_id=user.id,
-                      is_synthetic=config.SYNTHETIC_DATA_MODE,
-                      **{k: v for k, v in fields.items() if k != "project_status"})
+                      is_synthetic=config.SYNTHETIC_DATA_MODE, **fields)
         db.add(obj)
         db.flush()
         project_ids[obj.source_project_id] = obj.id
@@ -154,48 +232,64 @@ def _persist(db: Session, user: User, batch: IngestionBatch, accepted: dict) -> 
                                      reason=f"Imported from source workbook (batch {batch.id})."))
             obj.implementing_agency_id = p["implementing_agency_id"]
             assignments += 1
-    for x in accepted["payments"]:
+    for e in diff["payments"]["new"]:
+        x = e["record"]
         db.add(Payment(source_payment_id=x["source_payment_id"], project_id=project_ids[x["source_project_id"]],
                        contractor_id=contractor_ids.get(x["source_contractor_id"]), amount=x["amount"],
                        payment_date=x["payment_date"], payment_stage=x["payment_stage"],
                        invoice_reference=x["invoice_reference"], description=x["description"],
                        ingestion_batch_id=batch.id, source_row_reference=f"Payments!{x['row']}",
                        original_values=x["original_values"], is_synthetic=config.SYNTHETIC_DATA_MODE))
-    for x in accepted["progress"]:
+    for e in diff["progress"]["new"]:
+        x = e["record"]
         db.add(ProgressUpdate(source_progress_id=x["source_progress_id"], project_id=project_ids[x["source_project_id"]],
                               reported_physical_progress=x["reported_physical_progress"],
                               progress_date=x["progress_date"], milestone=x["milestone"],
                               verification_status=x["verification_status"], ingestion_batch_id=batch.id,
                               source_row_reference=f"Progress!{x['row']}", original_values=x["original_values"],
                               is_synthetic=config.SYNTHETIC_DATA_MODE))
-    for x in accepted["documents"]:
+    for e in diff["documents"]["new"]:
+        x = e["record"]
         db.add(EvidenceDocument(source_document_id=x["source_document_id"], project_id=project_ids[x["source_project_id"]],
                                 document_type=x["document_type"], original_filename=x["original_filename"],
                                 document_date=x["document_date"], source_description=x["description"],
                                 is_reference_only=True, uploaded_by=user.id, ingestion_batch_id=batch.id,
                                 source_row_reference=f"Documents!{x['row']}", is_synthetic=config.SYNTHETIC_DATA_MODE))
     db.flush()
-    return {k: len(v) for k, v in accepted.items()} | {"agency_assignments": assignments}
+    created = {"contractors": len(accepted["contractors"])} | {s: len(diff[s]["new"]) for s in differ.SHEETS}
+    updated = _apply_updates(db, user, batch, diff, contractor_ids) if options["apply_updates"] else 0
+    withdrawn = _withdraw(db, user, batch, diff) if options["withdraw_missing"] else 0
+    return created | {"agency_assignments": assignments, "updated": updated, "withdrawn": withdrawn,
+                      "conflicting_skipped": sum(len(diff[s]["conflicting"]) for s in differ.SHEETS)}
 
 
-def confirm(db: Session, user: User, batch_id: str) -> dict:
+def confirm(db: Session, user: User, batch_id: str, options: dict) -> dict:
     batch = _visible_batch(db, user, batch_id, for_update=True)
     if batch.status != BatchStatus.PREVIEWED:
         raise ApiError(409, "INVALID_STATE_TRANSITION", "This import batch has already been confirmed.")
     ext = batch.original_filename.lower().rsplit(".", 1)[-1]
-    result, summary = _run_validation(db, user, ext, batch.original_file)
-    if not summary["can_confirm"]:
-        raise ApiError(422, "VALIDATION_ERROR", "Nothing can be imported from this batch.",
-                       [{"message": m} for m in summary["blocking_errors"]] or [{"message": "No accepted rows."}])
+    result, summary, diff = _run_validation(db, user, ext, batch.original_file)
+    if differ.fingerprint(diff) != batch.diff_fingerprint:
+        raise ApiError(409, "INVALID_STATE_TRANSITION",
+                       "Existing records changed since this preview. Upload the workbook again to review a fresh diff.")
+    counts = summary["diff"]
+    actionable = (sum(counts[s]["new"] for s in counts) + len(result.accepted["contractors"])
+                  + (sum(counts[s]["updated"] for s in counts) if options["apply_updates"] else 0)
+                  + (sum(counts[s]["removed"] for s in counts) if options["withdraw_missing"] else 0))
+    if result.blocking or actionable == 0:
+        raise ApiError(422, "VALIDATION_ERROR", "Nothing would change with the selected options.",
+                       [{"message": m} for m in result.blocking] or
+                       [{"message": "No new records; updates and withdrawals were not selected or none exist."}])
     try:
-        created = _persist(db, user, batch, result.accepted)
+        changed = _persist(db, user, batch, result.accepted, diff, options)
     except Exception:
         db.rollback()
         raise
-    _store_summary(batch, result, summary, None)
-    batch.validation_summary = {**batch.validation_summary, "created": created}
+    _store_summary(batch, result, summary, diff, None)
+    batch.validation_summary = {**batch.validation_summary, "created": changed}
+    batch.confirm_options = options
     batch.status, batch.confirmed_by, batch.confirmed_at = BatchStatus.CONFIRMED, user.id, utcnow()
     ledger.record(db, user.id, "INGESTION_CONFIRMED", "ingestion_batch", batch.id,
-                  {"file_sha256": batch.file_sha256, "created": created})
+                  {"file_sha256": batch.file_sha256, "options": options, "result": changed})
     db.commit()
     return _batch_payload(batch)

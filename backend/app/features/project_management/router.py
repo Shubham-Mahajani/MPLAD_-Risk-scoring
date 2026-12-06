@@ -15,8 +15,10 @@ router = APIRouter(tags=["projects"])
 @router.get("/projects")
 def list_projects(pg: Pagination = Depends(), q: str | None = None, district_id: str | None = None,
                   category: str | None = None, project_status: ProjectStatus | None = None,
+                  record_status: str | None = Query(None, pattern="^(ACTIVE|WITHDRAWN)$"),
                   user: User = Depends(require_permission("project.view")), db: Session = Depends(get_db)):
-    filters = {"q": q, "district_id": district_id, "category": category, "project_status": project_status}
+    filters = {"q": q, "district_id": district_id, "category": category, "project_status": project_status,
+               "record_status": record_status}
     items, total = service.list_projects(db, user, filters, pg.offset, pg.page_size)
     return paged(items, pg.page, pg.page_size, total)
 

@@ -51,10 +51,10 @@ def test_row_level_errors():
     r = validate({"projects": sheet("projects", rows)}, ctx(), [])
     c = codes(r)
     for expected in [(2, "NEGATIVE_AMOUNT"), (3, "UNKNOWN_REFERENCE"), (4, "OUT_OF_SCOPE"), (5, "INVALID_ENUM"),
-                     (6, "DATE_ORDER"), (7, "INVALID_COORDINATES"), (8, "DUPLICATE_EXISTING"), (9, "DUPLICATE_ID"),
+                     (6, "DATE_ORDER"), (7, "INVALID_COORDINATES"), (9, "DUPLICATE_ID"),
                      (10, "INVALID_DATE")]:
         assert expected in c, expected
-    assert len(r.accepted["projects"]) == 0
+    assert [p["source_project_id"] for p in r.accepted["projects"]] == ["OLD-1"]  # classified later by the differ
 
 
 def test_formula_cell_in_required_field_is_error():
@@ -88,9 +88,10 @@ def test_payments_progress_documents_references():
                   "progress": sheet("progress", prog), "documents": sheet("documents", docs)}, ctx(), [])
     c = codes(r)
     assert (2, "UNKNOWN_REFERENCE") in c  # unknown contractor -> warning, still accepted
-    assert (3, "DUPLICATE_EXISTING") in c and (4, "OUT_OF_SCOPE") in c and (5, "UNKNOWN_REFERENCE") in c
-    assert [p["source_payment_id"] for p in r.accepted["payments"]] == ["PAY-1"]
+    assert (4, "OUT_OF_SCOPE") in c and (5, "UNKNOWN_REFERENCE") in c
+    assert [p["source_payment_id"] for p in r.accepted["payments"]] == ["PAY-1", "PAY-OLD"]
     assert r.accepted["payments"][0]["source_contractor_id"] is None
+    assert r.file_ids["payments"] == {"PAY-1", "PAY-OLD", "PAY-2", "PAY-3"}
     assert not r.accepted["progress"]
     assert r.accepted["documents"] and (2, "REFERENCE_ONLY") in c
 

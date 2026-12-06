@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, File, UploadFile
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core import config
@@ -28,9 +29,15 @@ def list_batches(pg: Pagination = Depends(), user: User = Depends(require_permis
     return paged(items, pg.page, pg.page_size, total)
 
 
+class ConfirmOptions(BaseModel):
+    apply_updates: bool = False
+    withdraw_missing: bool = False
+
+
 @router.post("/ingestion/{batch_id}/confirm")
-def confirm(batch_id: str, user: User = Depends(require_permission("ingestion.upload")), db: Session = Depends(get_db)):
-    return ok(service.confirm(db, user, batch_id))
+def confirm(batch_id: str, body: ConfirmOptions | None = None,
+            user: User = Depends(require_permission("ingestion.upload")), db: Session = Depends(get_db)):
+    return ok(service.confirm(db, user, batch_id, (body or ConfirmOptions()).model_dump()))
 
 
 @router.get("/ingestion/{batch_id}")

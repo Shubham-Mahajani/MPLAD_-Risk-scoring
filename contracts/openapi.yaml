@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MPLADS Risk Intelligence API
-  version: 0.1.0-phase1
+  version: 0.2.0
   description: |
     Contract source of truth (API_CONTRACTS.md). Base path /api/v1. snake_case payloads, opaque IDs,
     ISO 8601 UTC timestamps, decimal amounts serialised as strings. All protected routes require a
@@ -88,6 +88,7 @@ paths:
         - { name: district_id, in: query, schema: { type: string } }
         - { name: category, in: query, schema: { type: string } }
         - { name: project_status, in: query, schema: { $ref: "#/components/schemas/ProjectStatus" } }
+        - { name: record_status, in: query, schema: { type: string, enum: [ACTIVE, WITHDRAWN], default: ACTIVE } }
       responses:
         "200": { $ref: "#/components/responses/List" }
         "403": { $ref: "#/components/responses/Error" }
@@ -150,8 +151,19 @@ paths:
         "200": { $ref: "#/components/responses/List" }
   /ingestion/{batch_id}/confirm:
     post:
-      summary: Re-validate against current data and persist accepted rows in one transaction. Uploader only; once.
+      summary: |
+        Re-validate and re-diff against current data (409 if the diff changed since preview), then in one transaction
+        insert new rows, and only when requested apply updates (previous values kept in record_versions) and mark
+        missing records WITHDRAWN. Conflicts are never applied. Every change is audited. Uploader only; once.
       parameters: [{ name: batch_id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                apply_updates: { type: boolean, default: false }
+                withdraw_missing: { type: boolean, default: false }
       responses:
         "200": { $ref: "#/components/responses/Success" }
         "404": { $ref: "#/components/responses/Error" }
@@ -176,11 +188,34 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/List" }
   /risk-assessments:
-    post: { x-status: planned, summary: Run analysis (Phase 2), responses: { "501": { description: Not implemented } } }
+    post:
+      summary: Run deterministic analysis on permitted active projects (Auditor; Admin on synthetic data only). Persists one result per detector, config version, coverage, completeness and input snapshot SHA-256.
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { project_ids: { type: array, items: { type: string }, maxItems: 500 } } }
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { description: INSUFFICIENT_DATA (no permitted projects) }
   /risk-assessments/{assessment_id}:
-    get: { x-status: planned, summary: Assessment detail (Phase 2), responses: { "501": { description: Not implemented } } }
+    get:
+      summary: Assessment detail with detector results, limitations and scoring config (Auditor, District Authority read-only)
+      parameters: [{ name: assessment_id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "404": { $ref: "#/components/responses/Error" }
   /risk-queue:
-    get: { x-status: planned, summary: Filtered risk queue (Phase 2), responses: { "501": { description: Not implemented } } }
+    get:
+      summary: Latest assessments for permitted projects, ranked by review priority (INSUFFICIENT_DATA last). For human review only.
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { name: risk_band, in: query, schema: { $ref: "#/components/schemas/RiskBand" } }
+        - { name: district_id, in: query, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/List" }
+        "403": { $ref: "#/components/responses/Error" }
   /investigations:
     post: { x-status: planned, summary: Create investigation (Phase 2), responses: { "501": { description: Not implemented } } }
   /investigations/{investigation_id}:

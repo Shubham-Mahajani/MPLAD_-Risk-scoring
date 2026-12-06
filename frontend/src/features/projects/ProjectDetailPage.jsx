@@ -6,6 +6,7 @@ import { ErrorNote, Money, PageHeader, Spinner, Tag, formatDate, formatDateTime,
 import { useCan } from "../../app/MeContext";
 import { statusTone } from "./statuses";
 import AssignAgencyForm from "./AssignAgencyForm";
+import RiskPanel from "../risk/RiskPanel";
 
 const Fact = ({ label, children, testId }) => (
   <div className="fact" data-testid={testId}><dt>{label}</dt><dd>{children ?? <span className="muted">Not recorded</span>}</dd></div>
@@ -97,6 +98,8 @@ export default function ProjectDetailPage() {
       <PageHeader kicker={<span className="mono">{p.source_project_id}</span>} title={p.title}>
         <Tag tone={statusTone(p.project_status)} testId="project-status-tag">{humanize(p.project_status)}</Tag>
         {p.is_synthetic && <Tag tone="warn" testId="project-synthetic-tag">Synthetic</Tag>}
+        {p.record_status === "WITHDRAWN" && <Tag tone="muted" testId="project-withdrawn-tag">Withdrawn</Tag>}
+        {p.version > 1 && <Tag tone="info" testId="project-version-tag">Version {p.version}</Tag>}
       </PageHeader>
       {created && <p className="notice ok" data-testid="recommendation-created-note">Recommendation submitted with status Recommended and recorded in the audit trail.</p>}
       {p.access_note && <p className="notice" data-testid="admin-access-note">{p.access_note} This view was recorded in the audit trail.</p>}
@@ -111,6 +114,7 @@ export default function ProjectDetailPage() {
         {"payments_total" in p && <Fact label="Payments recorded" testId="fact-payments-total"><Money value={p.payments_total} /></Fact>}
       </dl>
       {p.description && <p className="description">{p.description}</p>}
+      {"latest_assessment" in p && <Section title="Risk signals (review priority)" testId="project-risk-section"><RiskPanel a={p.latest_assessment} /></Section>}
       {can("project.assign_agency") && !["COMPLETED", "CANCELLED", "REJECTED"].includes(p.project_status) && <AssignAgencyForm project={p} onDone={load} />}
       {p.assignments && <Section title="Agency assignments" count={p.assignments.length}><SimpleTable columns={ASG_COLS} rows={p.assignments} empty="No agency has been assigned." testId="assignments-table" /></Section>}
       {p.payments && <Section title="Payments" count={p.payments.length}><SimpleTable columns={PAY_COLS} rows={p.payments} empty="No payments recorded." testId="payments-table" /></Section>}
