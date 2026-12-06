@@ -11,6 +11,8 @@ import { useLang } from "../../app/lang";
 import { labelReviewPriority, labelRiskBand } from "../../shared/constants";
 import CoveragePips from "./CoveragePips";
 import ConfigPanel from "./ConfigPanel";
+import ExportQueueButton from "../reports/ExportQueueButton";
+import CreateInvestigationButton from "../investigations/CreateInvestigationButton";
 import "./panel.css";
 import "./queue.css";
 
@@ -39,7 +41,7 @@ function Score({ item, t }) {
   );
 }
 
-const QueueRow = memo(function QueueRow({ item, rank, open, onToggle, onPrefetch, signalLabel, lang, t }) {
+const QueueRow = memo(function QueueRow({ item, rank, open, onToggle, onPrefetch, signalLabel, lang, t, canCreate }) {
   const p = item.project;
   const toggle = () => onToggle(item.id);
   const detailId = `queue-detail-${item.id}`;
@@ -85,6 +87,7 @@ const QueueRow = memo(function QueueRow({ item, rank, open, onToggle, onPrefetch
           </div>
           {item.limitations.length > 0 && <ul className="caveats small" data-testid="queue-limitations">{item.limitations.map((l, i) => <li key={`${i}-${l}`}>{l}</li>)}</ul>}
           <p className="small muted">{t("rqRowGuardrail")}</p>
+          {canCreate && <CreateInvestigationButton projectId={item.project_id} assessmentId={item.id} />}
         </td></tr>
       )}
     </Fragment>
@@ -168,6 +171,7 @@ export default function RiskQueuePage() {
   return (
     <div className="page" data-testid="risk-queue-page">
       <PageHeader kicker={t("rqHeaderKicker")} title={t("rqHeaderTitle")}>
+        {canView && can("report.export") && <ExportQueueButton riskBand={band} districtId={districtId} />}
         {can("risk.view_config") && (
           <button className="btn btn-ghost" onClick={() => setCfgOpen(true)} data-testid="open-config-btn"><Settings2 size={14} /> {t("rqConfigBtn")}</button>
         )}
@@ -240,7 +244,7 @@ export default function RiskQueuePage() {
               <tbody>
                 {rows.map((it, i) => (
                   <QueueRow key={it.id} item={it} rank={(result.meta.page - 1) * result.meta.page_size + i + 1}
-                    open={open === it.id} onToggle={onToggle} onPrefetch={onPrefetch} signalLabel={signalLabel} lang={lang} t={t} />
+                    open={open === it.id} onToggle={onToggle} onPrefetch={onPrefetch} signalLabel={signalLabel} lang={lang} t={t} canCreate={can("investigation.create")} />
                 ))}
               </tbody>
             </DataTable>

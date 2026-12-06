@@ -4,8 +4,9 @@ import json
 import logging
 import os
 import re
+from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core import config
@@ -43,6 +44,17 @@ Respond with a single JSON object and nothing else:
   "evidence_ids": [string],
   "gaps": [string],
   "verification_questions": [string]}}"""
+
+
+BRIEF_LOCK_CLASS = 8101
+DEDUPE_SECONDS = 15
+
+
+def _age_seconds(iso: str | None) -> float:
+    try:
+        return (utcnow() - datetime.fromisoformat(iso)).total_seconds()
+    except (TypeError, ValueError):
+        return float("inf")
 
 
 def resolve_key() -> str | None:
@@ -158,8 +170,14 @@ def generate_brief(db: Session, user: User, investigation_id: str) -> dict:
     key = resolve_key()
     if not key:
         raise ApiError(503, "ANALYSIS_FAILED", "The AI assistant is not configured.")
+    if not db.scalar(text("SELECT pg_try_advisory_xact_lock(:c, hashtext(:i))"), {"c": BRIEF_LOCK_CLASS, "i": inv.id}):
+        raise ApiError(409, "CONFLICT", "An AI draft is already being generated for this case; please wait.")
     ctx = build_context(db, user, inv)
     input_hash = hashlib.sha256(json.dumps(ctx, sort_keys=True, default=jsonable).encode()).hexdigest()
+    prev = inv.ai_brief_draft or {}
+    if prev.get("input_hash") == input_hash and _age_seconds(prev.get("generated_at")) < DEDUPE_SECONDS:
+        return prev
+    district = ctx["project"]["district_id"]
     try:
         raw = call_llm(key, SYSTEM_PROMPT, build_prompt(ctx), f"brief_{inv.id}_{input_hash[:12]}")
         draft, removed = ground(parse_output(raw), allowed_ids(ctx))
@@ -167,11 +185,14 @@ def generate_brief(db: Session, user: User, investigation_id: str) -> dict:
         raise
     except Exception as exc:
         log.warning("AI brief failed for %s: %s", inv.id, type(exc).__name__, exc_info=True)
+        db.rollback()
+        ledger.record(db, user.id, "AI_BRIEF_FAILED", "investigation", inv.id,
+                      {"model": config.LLM_MODEL, "input_hash": input_hash, "error": type(exc).__name__}, district)
+        db.commit()
         raise ApiError(503, "ANALYSIS_FAILED", "The AI assistant is unavailable; try again later.")
     brief = {"label": LABEL, "generated_at": utcnow().isoformat(), "generated_by_user_id": user.id,
              "model": config.LLM_MODEL, "input_hash": input_hash, **draft, "removed_citations": removed}
     inv.ai_brief_draft = brief
-    district = ctx["project"]["district_id"]
     ledger.record(db, user.id, "AI_BRIEF_GENERATED", "investigation", inv.id,
                   {"model": config.LLM_MODEL, "input_hash": input_hash, "cited": draft["evidence_ids"],
                    "removed_citations": removed}, district)

@@ -43,8 +43,9 @@ def upload_evidence(file: UploadFile = File(...), document_type: str = Form(...,
 def download_evidence(evidence_id: str, user: User = Depends(require_permission("evidence.view")),
                       db: Session = Depends(get_db)):
     d, data = service.download(db, user, evidence_id)
-    ascii_name = "".join(c if c.isascii() and c not in '"\\;' else "_" for c in d.original_filename) or "evidence"
-    headers = {"Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(d.original_filename)}",
+    clean = "".join(c for c in d.original_filename if ord(c) >= 32 and ord(c) != 127) or "evidence"
+    ascii_name = "".join(c if c.isascii() and c not in '"\\;' else "_" for c in clean)
+    headers = {"Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(clean)}",
                "X-Content-SHA256": d.sha256 or "", "X-Content-Type-Options": "nosniff",
                "Cache-Control": "no-store"}
     return Response(content=data, media_type="application/octet-stream", headers=headers)

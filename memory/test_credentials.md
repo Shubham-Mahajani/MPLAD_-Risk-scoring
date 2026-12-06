@@ -19,6 +19,6 @@ Use tokens as `Authorization: Bearer <token>`; for the UI open `<preview>/sign-i
 
 Password for all test users (not usable in UI, Google-only): read from DEV_TEST_USER_PASSWORD in backend/.env (never committed).
 
-Real bootstrap admin: ADMIN_EMAIL=gururajpanse@gmail.com (becomes PLATFORM_ADMIN on first verified Google sign-in).
+Bootstrap admin: set via the ADMIN_EMAIL secret (becomes PLATFORM_ADMIN on first verified Google sign-in).
 
-Local dev DB (preview pod only): postgresql://mplads:mplads_dev_pw@localhost:5432/mplads_dev (start with `sh /app/scripts/dev_local_postgres.sh`).
+Database: managed PostgreSQL configured via POSTGRES_* secrets (password in the secret store, never in files).

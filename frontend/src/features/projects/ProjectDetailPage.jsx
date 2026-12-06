@@ -14,6 +14,8 @@ import LifecyclePanel from "./LifecyclePanel";
 import PaymentForm from "./PaymentForm";
 import ProgressForm from "./ProgressForm";
 import RiskPanel from "../risk/RiskPanel";
+import EvidencePanel from "../evidence/EvidencePanel";
+import CreateInvestigationButton from "../investigations/CreateInvestigationButton";
 import { rememberProject } from "../home/recent";
 import "./projects.css";
 
@@ -167,6 +169,7 @@ function ProjectDetail({ projectId }) {
           {withdrawn && <Tag tone="muted" testId="project-withdrawn-tag">{t("projTagWithdrawn")}</Tag>}
           {p.version > 1 && <Tag tone="info" testId="project-version-tag">{t("projTagVersion", { v: p.version })}</Tag>}
         </span>
+        {!withdrawn && can("investigation.create") && <CreateInvestigationButton projectId={p.id} assessmentId={p.latest_assessment?.id} />}
       </PageHeader>
 
       {created && <p className="notice ok" role="status" data-testid="recommendation-created-note">{t("projCreatedNotice")}</p>}
@@ -256,9 +259,12 @@ function ProjectDetail({ projectId }) {
         )}
 
         {active === "documents" && (
-          <Card title={t("projTabDocuments")}>
-            <SimpleTable columns={docCols} rows={p.documents} empty={t("projNoDocuments")} testId="documents-table" />
-          </Card>
+          <>
+            <Card title={t("projTabDocuments")}>
+              <SimpleTable columns={docCols} rows={p.documents} empty={t("projNoDocuments")} testId="documents-table" />
+            </Card>
+            {can("evidence.view") && <Card title="Evidence files"><EvidencePanel projectId={p.id} /></Card>}
+          </>
         )}
 
         {active === "risk" && (

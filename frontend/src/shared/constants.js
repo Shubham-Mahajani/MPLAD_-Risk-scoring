@@ -262,6 +262,18 @@ export const AUDIT_ACTION_LABELS = {
   SCORING_CONFIG_CREATED: "Scoring configuration created",
   BENCHMARK_CREATED: "Benchmark created",
   PRICE_INDEX_CREATED: "Price index created",
+  INVESTIGATION_CREATED: "Investigation opened",
+  INVESTIGATION_ASSIGNED: "Investigation assigned",
+  INVESTIGATION_STATUS_CHANGED: "Investigation status changed",
+  INVESTIGATION_NOTE_ADDED: "Investigation note added",
+  INVESTIGATION_OUTCOME_RECORDED: "Investigation outcome recorded",
+  EVIDENCE_UPLOADED: "Evidence uploaded",
+  EVIDENCE_DOWNLOADED: "Evidence downloaded",
+  EVIDENCE_HASH_VERIFIED: "Evidence hash verified",
+  AI_BRIEF_GENERATED: "AI draft generated",
+  AI_BRIEF_FAILED: "AI draft failed",
+  REPORT_EXPORTED: "Report exported",
+  AUDIT_CHAIN_VERIFIED: "Audit chain verified",
 };
 export const AUDIT_ACTION_LABELS_HI = {
   USER_FIRST_SIGN_IN: "उपयोगकर्ता प्रथम साइन-इन",
@@ -283,6 +295,18 @@ export const AUDIT_ACTION_LABELS_HI = {
   SCORING_CONFIG_CREATED: "स्कोरिंग कॉन्फ़िगरेशन बनाया गया",
   BENCHMARK_CREATED: "बेंचमार्क बनाया गया",
   PRICE_INDEX_CREATED: "मूल्य सूचकांक बनाया गया",
+  INVESTIGATION_CREATED: "जाँच खोली गई",
+  INVESTIGATION_ASSIGNED: "जाँच सौंपी गई",
+  INVESTIGATION_STATUS_CHANGED: "जाँच स्थिति बदली गई",
+  INVESTIGATION_NOTE_ADDED: "जाँच टिप्पणी जोड़ी गई",
+  INVESTIGATION_OUTCOME_RECORDED: "जाँच परिणाम दर्ज",
+  EVIDENCE_UPLOADED: "साक्ष्य अपलोड किया गया",
+  EVIDENCE_DOWNLOADED: "साक्ष्य डाउनलोड किया गया",
+  EVIDENCE_HASH_VERIFIED: "साक्ष्य हैश सत्यापित",
+  AI_BRIEF_GENERATED: "एआई मसौदा तैयार",
+  AI_BRIEF_FAILED: "एआई मसौदा विफल",
+  REPORT_EXPORTED: "रिपोर्ट निर्यात की गई",
+  AUDIT_CHAIN_VERIFIED: "ऑडिट श्रृंखला सत्यापित",
 };
 export const AUDIT_ACTIONS = Object.keys(AUDIT_ACTION_LABELS);
 export const AUDIT_ACTION_OPTIONS = toOptions(AUDIT_ACTIONS, AUDIT_ACTION_LABELS);

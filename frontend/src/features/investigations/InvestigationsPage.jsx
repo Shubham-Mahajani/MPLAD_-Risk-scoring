@@ -9,6 +9,9 @@ import CreateInvestigationButton from "./CreateInvestigationButton";
 import "./investigations.css";
 
 function Filters({ filters, setFilters, t }) {
+  const api = useApi();
+  const [projects, setProjects] = useState([]);
+  useEffect(() => { api.get("/projects", { params: { page_size: 100 } }).then((r) => setProjects(r.data.data)).catch(() => setProjects([])); }, [api]);
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value, page: 1 }));
   return (
     <div className="filters" data-testid="investigation-filters">
@@ -18,8 +21,11 @@ function Filters({ filters, setFilters, t }) {
           {INV_STATUSES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
         </select>
       </label>
-      <label className="field"><span>{t("invFilterProjectId")}</span>
-        <input value={filters.project_id} onChange={set("project_id")} placeholder={t("invProjectIdPlaceholder")} data-testid="investigation-project-filter" />
+      <label className="field"><span>{t("rqColProject")}</span>
+        <select value={filters.project_id} onChange={set("project_id")} data-testid="investigation-project-filter">
+          <option value="">{t("invAllProjects")}</option>
+          {projects.map((p) => <option key={p.id} value={p.id}>{p.source_project_id} — {p.title}</option>)}
+        </select>
       </label>
     </div>
   );
@@ -51,7 +57,7 @@ export default function InvestigationsPage() {
     if (!allowed) return;
     const params = { page: filters.page, page_size: 20 };
     if (filters.investigation_status) params.investigation_status = filters.investigation_status;
-    if (filters.project_id.trim()) params.project_id = filters.project_id.trim();
+    if (filters.project_id) params.project_id = filters.project_id;
     api.get("/investigations", { params })
       .then((r) => setState({ items: r.data.data, meta: r.data.meta, error: null }))
       .catch((e) => setState({ items: [], meta: null, error: errorMessage(e) }));

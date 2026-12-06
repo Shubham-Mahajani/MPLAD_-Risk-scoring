@@ -4,7 +4,8 @@ import { ChevronDown, ChevronRight, ShieldCheck } from "lucide-react";
 import { useDebounced, useFetch, useUrlFilters } from "../../shared/hooks";
 import { Card, DataTable, Empty, ErrorNote, FilterBar, PageHeader, Pager, Select, Skeleton, TopProgress, formatDateTime, humanize } from "../../shared/ui";
 import { auditActionLabel, auditActionOptions, labelRole } from "../../shared/constants";
-import { useMe } from "../../app/MeContext";
+import { useCan, useMe } from "../../app/MeContext";
+import { errorMessage, useApi } from "../../shared/api";
 import { useLang } from "../../app/lang";
 import "./audit.css";
 
@@ -39,8 +40,33 @@ function EntityCell({ type, id, lang }) {
   );
 }
 
+function VerifyChain({ t }) {
+  const api = useApi();
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState(null);
+  const [error, setError] = useState(null);
+  const run = async () => {
+    setBusy(true); setError(null);
+    try { setRes((await api.get("/audit-events/verify")).data.data); } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  };
+  return (
+    <span className="audit-verify" data-testid="audit-verify">
+      <button type="button" className="btn btn-ghost" onClick={run} disabled={busy} data-testid="audit-verify-btn">
+        <ShieldCheck size={14} /> {busy ? t("audVerifying") : t("audVerifyBtn")}
+      </button>
+      {res && (
+        <span className={`notice ${res.valid ? "ok" : "crit"}`} role="status" data-testid="audit-verify-result">
+          {res.valid ? t("audVerifyValid", { n: res.checked_events }) : t("audVerifyBroken", { id: res.first_broken_event_id, n: res.checked_events })}
+        </span>
+      )}
+      <ErrorNote error={error} testId="audit-verify-error" />
+    </span>
+  );
+}
+
 export default function AuditPage() {
   const { me } = useMe() || {};
+  const can = useCan();
   const { lang, t } = useLang();
   const [f, setF] = useUrlFilters({ action: "", page: 1 });
   const { action, page } = f;
@@ -63,7 +89,9 @@ export default function AuditPage() {
 
   return (
     <div className="page" data-testid="audit-page">
-      <PageHeader kicker={t("audKicker")} title={t("audit")} />
+      <PageHeader kicker={t("audKicker")} title={t("audit")}>
+        {can("audit.verify") && <VerifyChain t={t} />}
+      </PageHeader>
       <p className="muted small audit-note" data-testid="audit-scope-note"><ShieldCheck size={15} aria-hidden="true" />
         <span>{t("audIntegrityNote")} {scopeNote}{me?.role ? t("audSignedInAs", { role: labelRole(me.role, lang) }) : ""}</span></p>
       <FilterBar testId="audit-filters">

@@ -314,7 +314,8 @@ def _active_project_for_update(db: Session, user: User, project_id: str, expecte
     project = get_visible_project(db, user, project_id)
     if project.record_status != "ACTIVE":
         raise ApiError(409, "INVALID_STATE_TRANSITION", "This project record is withdrawn and cannot be changed.")
-    db.refresh(project, with_for_update=True)
+    db.execute(select(Project.id).where(Project.id == project.id).with_for_update())
+    db.refresh(project)
     if expected_version is not None and expected_version != project.version:
         raise ApiError(409, "INVALID_STATE_TRANSITION",
                        "The project was changed by someone else (version mismatch). Reload and try again.")

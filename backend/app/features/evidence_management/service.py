@@ -137,6 +137,8 @@ def _resolve_target(db: Session, user: User, project_id: str | None, investigati
         if not can(user.role, "investigation.view"):
             raise ApiError(404, "NOT_FOUND", "Investigation not found.")
         inv = get_investigation(db, user, investigation_id)
+        if inv.investigation_status.value == "CLOSED":
+            raise ApiError(409, "INVALID_STATE_TRANSITION", "This investigation is closed; evidence cannot be added.")
         if project_id and project_id != inv.project_id:
             raise ApiError(422, "VALIDATION_ERROR", "investigation_id belongs to a different project.")
     pid = project_id or inv.project_id
