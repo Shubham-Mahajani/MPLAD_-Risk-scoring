@@ -7,7 +7,9 @@ import {
   Badge, DataTable, Empty, ErrorNote, FilterBar, FormField, PageHeader, Pager, RiskBadge, Select, Skeleton, TopProgress, formatDateTime, humanize, useToast,
 } from "../../shared/ui";
 import { useCan } from "../../app/MeContext";
+import CoveragePips from "./CoveragePips";
 import ConfigPanel from "./ConfigPanel";
+import "./panel.css";
 import "./queue.css";
 
 const BANDS = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "NOT_ASSESSED"];
@@ -52,23 +54,24 @@ const QueueRow = memo(function QueueRow({ item, rank, open, onToggle, onPrefetch
         </td>
         <td>
           <Link to={`/projects/${item.project_id}`} className="row-link" onClick={(e) => e.stopPropagation()} onMouseEnter={() => onPrefetch(item.project_id)} onFocus={() => onPrefetch(item.project_id)} data-testid={`queue-project-link-${p.source_project_id}`}>{p.title}</Link>
-          <div className="mono small muted">{p.source_project_id}</div>
+          <div className="small muted" title={`Assessed ${formatDateTime(item.assessed_at)}`}><span className="mono">{p.source_project_id}</span>{p.category ? ` · ${humanize(p.category)}` : ""}</div>
         </td>
-        <td>{p.district_name}</td>
-        <td>{p.category ? humanize(p.category) : <span className="muted">—</span>}</td>
+        <td className="rq-c-district">{p.district_name}</td>
         <td><RiskBadge band={item.risk_band} /><div className="small muted">{item.review_priority}</div></td>
         <td><Score item={item} /></td>
-        <td className="right num">{pct(item.coverage_score)}</td>
-        <td className="right num">{pct(item.data_completeness?.score)}</td>
+        <td><CoveragePips compact detectors={item.detectors} coverage={item.coverage_score} completeness={item.data_completeness?.score} partial={item.status === "INSUFFICIENT_DATA" || item.risk_band === "NOT_ASSESSED"} />
+          <div className="small muted num">{pct(item.coverage_score)} / {pct(item.data_completeness?.score)}</div></td>
         <td>
           {item.triggered_signals.length
-            ? <span className="rq-chips">{item.triggered_signals.map((s) => <Badge key={s} tone="warn">{signalLabel(s)}</Badge>)}</span>
+            ? <span className="rq-chips" title={item.triggered_signals.map(signalLabel).join(", ")}>
+                {item.triggered_signals.slice(0, 2).map((s) => <Badge key={s} tone="warn">{signalLabel(s)}</Badge>)}
+                {item.triggered_signals.length > 2 && <Badge tone="muted" testId={`more-signals-${p.source_project_id}`}>+{item.triggered_signals.length - 2}</Badge>}
+              </span>
             : <span className="muted small">None above medium</span>}
         </td>
-        <td className="small">{formatDateTime(item.assessed_at)}</td>
       </tr>
       {open && (
-        <tr className="expand" id={detailId}><td colSpan={10}>
+        <tr className="expand" id={detailId}><td colSpan={7}>
           <div className="rq-detail" data-testid="queue-row-detail">
             {item.detectors.map((d) => (
               <div className="rq-detail-row" key={d.detector_type} data-testid={`detector-${d.detector_type}`}>
@@ -90,6 +93,7 @@ export default function RiskQueuePage() {
   const api = useApi();
   const can = useCan();
   const toast = useToast();
+  const [mobile] = useState(() => typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width: 640px)").matches);
   const [f, setF] = useUrlFilters({ band: "", district_id: "", signal: "", page: 1 });
   const { band, district_id: districtId, signal, page } = f;
   const [open, setOpen] = useState(null);
@@ -108,21 +112,25 @@ export default function RiskQueuePage() {
   const jur = useFetch("/jurisdictions", { jurisdiction_type: "DISTRICT" }, { enabled: canView || canCfg });
   const districts = useMemo(() => jur.data || [], [jur.data]);
 
-  const q = useFetch("/risk-queue", { page, page_size: 25, district_id: districtId, risk_band: band }, { enabled: canView });
+  const q = useFetch("/risk-queue", { page, page_size: mobile ? 10 : 25, district_id: districtId, risk_band: band }, { enabled: canView });
   const result = useMemo(() => (q.data ? { data: q.data, meta: q.meta } : null), [q.data, q.meta]);
   const error = runError || q.error;
 
   // Band counts: one dashboard/summary call (same scope + latest-assessment rules, and already cached by the
   // dashboard page) for CRITICAL..LOW, one tiny queue call for NOT_ASSESSED (the dashboard folds never-assessed
   // projects into that bucket, the queue does not). Per-band queue calls are only a fallback if the summary is unavailable.
-  const dash = useFetch("/dashboard/summary", { district_id: districtId }, { enabled: canView });
-  const fb = !!dash.error;
-  const naQ = useFetch("/risk-queue", { page: 1, page_size: 1, risk_band: "NOT_ASSESSED", district_id: districtId }, { enabled: canView });
-  const fbCrit = useFetch("/risk-queue", { page: 1, page_size: 1, risk_band: "CRITICAL", district_id: districtId }, { enabled: canView && fb });
-  const fbHigh = useFetch("/risk-queue", { page: 1, page_size: 1, risk_band: "HIGH", district_id: districtId }, { enabled: canView && fb });
-  const fbMed = useFetch("/risk-queue", { page: 1, page_size: 1, risk_band: "MEDIUM", district_id: districtId }, { enabled: canView && fb });
-  const fbLow = useFetch("/risk-queue", { page: 1, page_size: 1, risk_band: "LOW", district_id: districtId }, { enabled: canView && fb });
+  // Band counts come directly in meta.band_counts from /risk-queue (single round-trip).
+  // Legacy fallback only runs if a mock/older server omits meta.band_counts.
+  const needLegacyCounts = canView && q.data != null && !q.meta?.band_counts;
+  const dash = useFetch("/dashboard/summary", { district_id: districtId }, { enabled: needLegacyCounts });
+  const fb = needLegacyCounts && !!dash.error;
+  const naQ = useFetch("/risk-queue", { page: 1, page_size: 1, risk_band: "NOT_ASSESSED", district_id: districtId }, { enabled: needLegacyCounts });
+  const fbCrit = useFetch("/risk-queue", { page: 1, page_size: 1, risk_band: "CRITICAL", district_id: districtId }, { enabled: fb });
+  const fbHigh = useFetch("/risk-queue", { page: 1, page_size: 1, risk_band: "HIGH", district_id: districtId }, { enabled: fb });
+  const fbMed = useFetch("/risk-queue", { page: 1, page_size: 1, risk_band: "MEDIUM", district_id: districtId }, { enabled: fb });
+  const fbLow = useFetch("/risk-queue", { page: 1, page_size: 1, risk_band: "LOW", district_id: districtId }, { enabled: fb });
   const counts = useMemo(() => {
+    if (q.meta?.band_counts) return q.meta.band_counts;
     const na = naQ.meta?.total;
     if (na == null) return null;
     if (dash.data?.risk_bands && Object.keys(dash.data.risk_bands).length) {
@@ -132,7 +140,7 @@ export default function RiskQueuePage() {
     const t = [fbCrit, fbHigh, fbMed, fbLow].map((x) => x.meta?.total);
     if (fb && t.every((x) => x != null)) return { CRITICAL: t[0], HIGH: t[1], MEDIUM: t[2], LOW: t[3], NOT_ASSESSED: na };
     return null;
-  }, [dash.data, naQ.meta, fb, fbCrit.meta, fbHigh.meta, fbMed.meta, fbLow.meta]);
+  }, [q.meta, dash.data, naQ.meta, fb, fbCrit.meta, fbHigh.meta, fbMed.meta, fbLow.meta]);
 
   const run = async () => {
     setRunning(true); setRunError(null);
@@ -228,8 +236,8 @@ export default function RiskQueuePage() {
           {rows.length > 0 && (
             <DataTable className="rq-table" caption="Risk review queue" testId="risk-queue-table">
               <thead><tr>
-                <th className="right">#</th><th>Project</th><th>District</th><th>Category</th><th>Band / priority</th><th>Score</th>
-                <th className="right">Coverage</th><th className="right">Completeness</th><th>Triggered signals</th><th>Assessed</th>
+                <th className="right">#</th><th>Project</th><th>District</th><th>Band / priority</th><th>Score</th>
+                <th title="Weighted coverage / data completeness">Coverage / compl.</th><th>Triggered signals</th>
               </tr></thead>
               <tbody>
                 {rows.map((it, i) => (

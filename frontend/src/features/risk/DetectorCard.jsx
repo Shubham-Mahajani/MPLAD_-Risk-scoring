@@ -1,6 +1,7 @@
 import { memo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge, ProgressBar, humanize } from "../../shared/ui";
+import PeerStrip from "./PeerStrip";
 import "./panel.css";
 
 export const BAND_TONE = { CRITICAL: "crit", HIGH: "high", MEDIUM: "warn", LOW: "ok", NOT_ASSESSED: "muted", INSUFFICIENT_DATA: "muted" };
@@ -54,27 +55,6 @@ function Row({ label, children, testId }) {
   return <div className="dm-row" data-testid={testId}><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
-function RangeBar({ m }) {
-  const pts = [m.unit_cost, m.peer_q1, m.peer_median, m.peer_q3, m.upper_threshold].map(Number);
-  if (pts.some((x) => Number.isNaN(x))) return null;
-  const max = Math.max(...pts) * 1.08 || 1;
-  const x = (v) => `${Math.max(0, Math.min(100, (v / max) * 100))}%`;
-  const text = `Unit cost ${inr(m.unit_cost)} against peer Q1 ${inr(m.peer_q1)}, median ${inr(m.peer_median)}, Q3 ${inr(m.peer_q3)}, upper threshold ${inr(m.upper_threshold)}.`;
-  return (
-    <figure className="rangebar" data-testid="cost-range-bar">
-      <div className="rangebar-track" role="img" aria-label={text}>
-        <span className="rangebar-iqr" style={{ left: x(m.peer_q1), width: `calc(${x(m.peer_q3)} - ${x(m.peer_q1)})` }} />
-        <span className="rangebar-tick" style={{ left: x(m.peer_median) }} />
-        <span className="rangebar-tick thr" style={{ left: x(m.upper_threshold) }} />
-        <span className="rangebar-marker" style={{ left: x(m.unit_cost) }} />
-      </div>
-      <figcaption className="small muted">
-        <span className="rb-key iqr" /> Q1–Q3 ({inr(m.peer_q1)} – {inr(m.peer_q3)}) · median {inr(m.peer_median)} · threshold {inr(m.upper_threshold)} · <span className="rb-key proj" /> this project {inr(m.unit_cost)}
-      </figcaption>
-    </figure>
-  );
-}
-
 const TIER_TEXT = { 1: "Tier 1 — labelled benchmark", 2: "Tier 2 — same-district peers", 3: "Tier 3 — regional peers (lower confidence)" };
 
 function CostOutlier({ m, meta }) {
@@ -102,7 +82,7 @@ function CostOutlier({ m, meta }) {
             : tier === 1 ? "Benchmark rate taken as in force for the project period." : "No price-index time adjustment was applied."}
         </Row>
       </dl>
-      {tier !== 1 && <RangeBar m={m} />}
+      <PeerStrip m={m} />
     </div>
   );
 }
