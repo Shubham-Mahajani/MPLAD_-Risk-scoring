@@ -47,7 +47,7 @@ def clerk_user(email):
     found = bapi("/users?" + urllib.parse.urlencode({"email_address": email}), method="GET")
     if found:
         return found[0]
-    return bapi("/users", {"email_address": [email], "password": "Mplads-test-12345!", "skip_password_checks": True})
+    return bapi("/users", {"email_address": [email], "password": os.environ["DEV_TEST_USER_PASSWORD"], "skip_password_checks": True})
 
 
 def main():

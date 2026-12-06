@@ -17,7 +17,7 @@ Use tokens as `Authorization: Bearer <token>`; for the UI open `<preview>/sign-i
 | mp.kestrel+clerk_test@example.com | MP_OFFICE | Kestrel Synthetic Constituency (→ Kestrel District) |
 | pending+clerk_test@example.com | none (awaiting access) | — |
 
-Password for all test users (not usable in UI, Google-only): Mplads-test-12345!
+Password for all test users (not usable in UI, Google-only): read from DEV_TEST_USER_PASSWORD in backend/.env (never committed).
 
 Real bootstrap admin: ADMIN_EMAIL=gururajpanse@gmail.com (becomes PLATFORM_ADMIN on first verified Google sign-in).
 

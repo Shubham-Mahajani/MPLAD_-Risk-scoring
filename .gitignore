@@ -12,3 +12,14 @@ credentials.json
 uploads/
 private_data/
 .DS_Store
+.env
+.env.*
+*.env
+!.env.example
+dist/
+build/
+coverage/
+.coverage
+*.sql
+*.dump
+*.backup

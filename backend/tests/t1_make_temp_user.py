@@ -29,7 +29,7 @@ if "--delete" in sys.argv:
         bapi(f"/users/{u['id']}", method="DELETE")
     print("deleted", len(found))
     sys.exit(0)
-cu = found[0] if found else bapi("/users", {"email_address": [EMAIL], "password": "Mplads-test-12345!",
+cu = found[0] if found else bapi("/users", {"email_address": [EMAIL], "password": os.environ["DEV_TEST_USER_PASSWORD"],
                                              "skip_password_checks": True, "first_name": "TEST_T1"})
 s = bapi("/sessions", {"user_id": cu["id"]})
 tok = bapi(f"/sessions/{s['id']}/tokens", {"expires_in_seconds": 3600})["jwt"]
