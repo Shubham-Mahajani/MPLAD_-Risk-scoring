@@ -172,11 +172,11 @@ def generate_brief(db: Session, user: User, investigation_id: str) -> dict:
         raise ApiError(503, "ANALYSIS_FAILED", "The AI assistant is not configured.")
     if not db.scalar(text("SELECT pg_try_advisory_xact_lock(:c, hashtext(:i))"), {"c": BRIEF_LOCK_CLASS, "i": inv.id}):
         raise ApiError(409, "CONFLICT", "An AI draft is already being generated for this case; please wait.")
+    prev = inv.ai_brief_draft or {}
+    if _age_seconds(prev.get("generated_at")) < DEDUPE_SECONDS:
+        return prev
     ctx = build_context(db, user, inv)
     input_hash = hashlib.sha256(json.dumps(ctx, sort_keys=True, default=jsonable).encode()).hexdigest()
-    prev = inv.ai_brief_draft or {}
-    if prev.get("input_hash") == input_hash and _age_seconds(prev.get("generated_at")) < DEDUPE_SECONDS:
-        return prev
     district = ctx["project"]["district_id"]
     try:
         raw = call_llm(key, SYSTEM_PROMPT, build_prompt(ctx), f"brief_{inv.id}_{input_hash[:12]}")

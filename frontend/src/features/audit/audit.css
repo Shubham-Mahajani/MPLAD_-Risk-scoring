@@ -12,3 +12,5 @@
   .audit-toggle { min-width: 40px; min-height: 40px; }
   .audit-meta { max-height: 240px; }
 }
+[data-testid="audit-table-wrap"] td.num, [data-testid="audit-table-wrap"] th.right { white-space: nowrap; }
+.audit-verify { display: inline-flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }

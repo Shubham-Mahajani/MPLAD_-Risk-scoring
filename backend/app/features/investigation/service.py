@@ -132,6 +132,8 @@ def _audit(db: Session, user: User, action: str, inv: Investigation, meta: dict)
 
 def create(db: Session, user: User, body) -> dict:
     project = get_visible_project(db, user, body.project_id)
+    if project.record_status != "ACTIVE":
+        raise ApiError(409, "INVALID_STATE_TRANSITION", "This project record is withdrawn; a case cannot be opened.")
     if body.risk_assessment_id:
         ra = db.get(RiskAssessment, body.risk_assessment_id)
         if ra is None or ra.project_id != project.id:
