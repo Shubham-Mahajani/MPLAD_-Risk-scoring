@@ -7,10 +7,11 @@ from app.core.db import get_db
 
 from app.features.auth.models import User
 from app.features.ledger.models import AuditEvent
+from app.features.ledger import service as ledger
 from app.features.ledger.service import to_dict
 from app.features.project_management.service import user_districts
 from app.shared.enums import Role
-from app.shared.envelopes import Pagination, paged
+from app.shared.envelopes import Pagination, ok, paged
 
 router = APIRouter(tags=["audit"])
 
@@ -22,6 +23,15 @@ def _scope(db: Session, user: User):
         districts = user_districts(db, user)
         return or_(AuditEvent.actor_user_id == user.id, AuditEvent.jurisdiction_id.in_(districts))
     return AuditEvent.actor_user_id == user.id
+
+
+@router.get("/audit-events/verify")
+def verify_audit_chain(user: User = Depends(require_permission("audit.verify")), db: Session = Depends(get_db)):
+    result = ledger.verify_chain(db)
+    ledger.record(db, user.id, "AUDIT_CHAIN_VERIFIED", "audit_chain", None,
+                  {k: result[k] for k in ("valid", "checked_events", "first_broken_event_id")})
+    db.commit()
+    return ok(result)
 
 
 @router.get("/audit-events")

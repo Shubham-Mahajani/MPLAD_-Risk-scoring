@@ -1,5 +1,7 @@
 import hashlib
 import json
+from datetime import timezone
+from types import SimpleNamespace
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -47,3 +49,31 @@ def to_dict(ev: AuditEvent) -> dict:
         "occurred_at": ev.occurred_at.isoformat(), "request_id": ev.request_id, "metadata": ev.event_metadata,
         "previous_event_hash": ev.previous_event_hash, "event_hash": ev.event_hash,
     }
+
+
+CHAIN_NOTE = ("A valid chain detects in-chain edits, deletions and reordering; it does not stop a full rewrite "
+              "by a privileged administrator.")
+HASH_FIELDS = ("id", "actor_user_id", "action", "entity_type", "entity_id", "jurisdiction_id", "request_id",
+               "event_metadata")
+
+
+def _normalised(ev: AuditEvent) -> SimpleNamespace:
+    """Detached copy with occurred_at in UTC so the canonical form matches insert time regardless of session TZ."""
+    ns = SimpleNamespace(**{f: getattr(ev, f) for f in HASH_FIELDS})
+    ns.occurred_at = ev.occurred_at.astimezone(timezone.utc)
+    return ns
+
+
+def verify_chain(db: Session, batch: int = 1000) -> dict:
+    prev, checked, broken = None, 0, None
+    rows = db.execute(select(AuditEvent).order_by(AuditEvent.sequence.asc()).execution_options(yield_per=batch)).scalars()
+    for ev in rows:
+        checked += 1
+        if ev.previous_event_hash != prev or compute_hash(_normalised(ev), prev) != ev.event_hash:
+            broken = ev
+            break
+        prev = ev.event_hash
+    return {"valid": broken is None, "checked_events": checked,
+            "first_broken_event_id": broken.id if broken else None,
+            "first_broken_at": broken.occurred_at.isoformat() if broken else None,
+            "verified_at": utcnow().isoformat(), "note": CHAIN_NOTE}
