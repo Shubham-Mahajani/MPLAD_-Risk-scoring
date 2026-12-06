@@ -1,0 +1,206 @@
+import hashlib
+import io
+from datetime import date
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core import config
+from app.core.errors import ApiError
+from app.core.rbac import can
+from app.features.auth.models import User
+from app.features.evidence_management import storage
+from app.features.evidence_management.models import EvidenceDocument
+from app.features.ledger import service as ledger
+from app.features.project_management.models import Project
+from app.features.project_management.service import visibility_clause
+from app.shared.base import new_id, row_dict, utcnow
+
+EXT_MIME = {
+    ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".csv": "text/csv",
+    ".txt": "text/plain",
+}
+ACCEPTED_CLIENT_MIME = {
+    ".pdf": {"application/pdf"}, ".png": {"image/png"}, ".jpg": {"image/jpeg", "image/pjpeg"},
+    ".jpeg": {"image/jpeg", "image/pjpeg"},
+    ".xlsx": {EXT_MIME[".xlsx"], "application/zip"}, ".csv": {"text/csv", "application/vnd.ms-excel", "text/plain"},
+    ".txt": {"text/plain"},
+}
+MAGIC = {".pdf": [b"%PDF-"], ".png": [b"\x89PNG\r\n\x1a\n"], ".jpg": [b"\xff\xd8\xff"], ".jpeg": [b"\xff\xd8\xff"],
+         ".xlsx": [b"PK\x03\x04"]}
+MAX_EXTRACT_CHARS = 20000
+FIELDS = ["id", "project_id", "investigation_id", "document_type", "original_filename", "mime_type", "file_size",
+          "sha256", "storage_backend", "uploaded_by", "uploaded_at", "version", "source_description", "document_date",
+          "is_reference_only", "last_verified_at", "last_verify_status", "is_synthetic"]
+INTEGRITY_NOTE = "Byte equality only; this does not prove the document is truthful or authentic."
+
+
+def to_dict(d: EvidenceDocument) -> dict:
+    return {**row_dict(d, FIELDS), "hash_algorithm": "SHA-256",
+            "has_file": (not d.is_reference_only) and bool(d.storage_key)}
+
+
+def _scope(db: Session, user: User):
+    clauses = [visibility_clause(db, user), EvidenceDocument.record_status == "ACTIVE"]
+    if not can(user.role, "investigation.view"):
+        clauses.append(EvidenceDocument.investigation_id.is_(None))
+    return clauses
+
+
+def _base(db: Session, user: User):
+    return select(EvidenceDocument).join(Project, Project.id == EvidenceDocument.project_id).where(*_scope(db, user))
+
+
+def get_visible(db: Session, user: User, evidence_id: str) -> EvidenceDocument:
+    d = db.scalar(_base(db, user).where(EvidenceDocument.id == evidence_id))
+    if d is None:
+        raise ApiError(404, "NOT_FOUND", "Evidence not found.")
+    return d
+
+
+def visible_evidence_ids(db: Session, user: User, ids: list[str]) -> set[str]:
+    if not ids:
+        return set()
+    return set(db.scalars(_base(db, user).where(EvidenceDocument.id.in_(ids)).with_only_columns(EvidenceDocument.id)).all())
+
+
+def list_evidence(db: Session, user: User, filters: dict, offset: int, limit: int):
+    q = _base(db, user)
+    if filters.get("project_id"):
+        q = q.where(EvidenceDocument.project_id == filters["project_id"])
+    if filters.get("investigation_id"):
+        q = q.where(EvidenceDocument.investigation_id == filters["investigation_id"])
+    total = db.scalar(select(func.count()).select_from(q.subquery()))
+    rows = db.scalars(q.order_by(EvidenceDocument.uploaded_at.desc()).offset(offset).limit(limit)).all()
+    return [to_dict(d) for d in rows], total
+
+
+def list_for_investigation(db: Session, user: User, inv) -> list[dict]:
+    from sqlalchemy import or_
+    rows = db.scalars(_base(db, user).where(or_(EvidenceDocument.investigation_id == inv.id,
+                                                (EvidenceDocument.project_id == inv.project_id)
+                                                & EvidenceDocument.investigation_id.is_(None)))
+                      .order_by(EvidenceDocument.uploaded_at)).all()
+    return [to_dict(d) for d in rows]
+
+
+def _ext(filename: str) -> str:
+    name = (filename or "").rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    return ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
+
+
+def validate_file(filename: str, client_mime: str | None, data: bytes) -> str:
+    ext = _ext(filename)
+    if ext not in EXT_MIME:
+        raise ApiError(422, "UNSUPPORTED_FILE_TYPE", "Allowed types: PDF, PNG, JPG/JPEG, XLSX, CSV, TXT.")
+    if not data:
+        raise ApiError(422, "VALIDATION_ERROR", "The uploaded file is empty.")
+    if len(data) > config.MAX_UPLOAD_BYTES:
+        raise ApiError(413, "FILE_TOO_LARGE", f"The file exceeds the {config.MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit.")
+    mime = (client_mime or "").split(";")[0].strip().lower()
+    if mime and mime != "application/octet-stream" and mime not in ACCEPTED_CLIENT_MIME[ext]:
+        raise ApiError(422, "UNSUPPORTED_FILE_TYPE", f"Declared content type {mime} does not match {ext}.")
+    if ext in MAGIC and not any(data.startswith(m) for m in MAGIC[ext]):
+        raise ApiError(422, "UNSUPPORTED_FILE_TYPE", f"File content does not match the {ext} format.")
+    if ext in (".csv", ".txt") and b"\x00" in data[:4096]:
+        raise ApiError(422, "UNSUPPORTED_FILE_TYPE", "Text files must not contain binary content.")
+    return ext
+
+
+def extract_text(ext: str, data: bytes) -> str | None:
+    try:
+        if ext in (".txt", ".csv"):
+            return data.decode("utf-8", errors="replace")[:MAX_EXTRACT_CHARS]
+        if ext == ".pdf":
+            try:
+                from pypdf import PdfReader
+            except ImportError:
+                return None
+            out = []
+            for page in PdfReader(io.BytesIO(data)).pages[:30]:
+                out.append(page.extract_text() or "")
+                if sum(map(len, out)) >= MAX_EXTRACT_CHARS:
+                    break
+            return "\n".join(out)[:MAX_EXTRACT_CHARS] or None
+    except Exception:
+        return None
+    return None
+
+
+def _resolve_target(db: Session, user: User, project_id: str | None, investigation_id: str | None) -> tuple[Project, str | None]:
+    from app.features.investigation.service import get_visible as get_investigation
+    if not project_id and not investigation_id:
+        raise ApiError(422, "VALIDATION_ERROR", "Provide project_id or investigation_id.")
+    inv = None
+    if investigation_id:
+        if not can(user.role, "investigation.view"):
+            raise ApiError(404, "NOT_FOUND", "Investigation not found.")
+        inv = get_investigation(db, user, investigation_id)
+        if project_id and project_id != inv.project_id:
+            raise ApiError(422, "VALIDATION_ERROR", "investigation_id belongs to a different project.")
+    pid = project_id or inv.project_id
+    project = db.scalar(select(Project).where(Project.id == pid, Project.record_status == "ACTIVE",
+                                              visibility_clause(db, user)))
+    if project is None:
+        raise ApiError(404, "NOT_FOUND", "Project not found.")
+    return project, inv.id if inv else None
+
+
+def upload(db: Session, user: User, *, filename: str, client_mime: str | None, data: bytes, document_type: str,
+           project_id: str | None, investigation_id: str | None, source_description: str | None,
+           document_date: date | None) -> dict:
+    project, inv_id = _resolve_target(db, user, project_id, investigation_id)
+    ext = validate_file(filename, client_mime, data)
+    digest = hashlib.sha256(data).hexdigest()
+    store = storage.default_store()
+    eid = new_id("evd")
+    key = storage.object_key(eid, 1)
+    store.put(key, data)
+    safe_name = (filename or "upload").rsplit("/", 1)[-1].rsplit("\\", 1)[-1][:500]
+    d = EvidenceDocument(id=eid, project_id=project.id, investigation_id=inv_id, document_type=document_type.strip(),
+                         original_filename=safe_name, storage_key=key, mime_type=EXT_MIME[ext], file_size=len(data),
+                         sha256=digest, uploaded_by=user.id, uploaded_at=utcnow(), version=1,
+                         source_description=source_description, document_date=document_date, is_reference_only=False,
+                         storage_backend=store.backend, extracted_text=extract_text(ext, data),
+                         is_synthetic=project.is_synthetic)
+    db.add(d)
+    db.flush()
+    ledger.record(db, user.id, "EVIDENCE_UPLOADED", "evidence", d.id,
+                  {"project_id": project.id, "investigation_id": inv_id, "sha256": digest, "file_size": len(data),
+                   "mime_type": d.mime_type, "original_filename": safe_name, "storage_backend": store.backend.value},
+                  project.district_id)
+    db.commit()
+    return to_dict(d)
+
+
+def _district(db: Session, d: EvidenceDocument) -> str | None:
+    return db.scalar(select(Project.district_id).where(Project.id == d.project_id))
+
+
+def download(db: Session, user: User, evidence_id: str) -> tuple[EvidenceDocument, bytes]:
+    d = get_visible(db, user, evidence_id)
+    if d.is_reference_only or not d.storage_key:
+        raise ApiError(422, "VALIDATION_ERROR", "This record is reference-only; no file has been uploaded.")
+    data = storage.store_for(d.storage_backend).get(d.storage_key)
+    if data is None:
+        raise ApiError(404, "NOT_FOUND", "The stored file is missing.")
+    ledger.record(db, user.id, "EVIDENCE_DOWNLOADED", "evidence", d.id, {"sha256": d.sha256}, _district(db, d))
+    db.commit()
+    return d, data
+
+
+def verify(db: Session, user: User, evidence_id: str) -> dict:
+    d = get_visible(db, user, evidence_id)
+    data = None
+    if not d.is_reference_only and d.storage_key:
+        data = storage.store_for(d.storage_backend).get(d.storage_key)
+    computed = hashlib.sha256(data).hexdigest() if data is not None else None
+    status = "MISSING" if computed is None else ("MATCH" if computed == d.sha256 else "MISMATCH")
+    now = utcnow()
+    d.last_verified_at, d.last_verify_status = now, status
+    ledger.record(db, user.id, "EVIDENCE_HASH_VERIFIED", "evidence", d.id,
+                  {"status": status, "recorded_sha256": d.sha256, "computed_sha256": computed}, _district(db, d))
+    db.commit()
+    return {"evidence_id": d.id, "status": status, "recorded_sha256": d.sha256, "computed_sha256": computed,
+            "verified_at": now.isoformat(), "note": INTEGRITY_NOTE}
