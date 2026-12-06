@@ -229,8 +229,7 @@ def project_detail(db: Session, user: User, project_id: str) -> dict:
                                                  "ingestion_batch_id", "source_row_reference", "record_status",
                                                  "version"]) for x in prog]
     if can(user.role, "project.view_documents"):
-        docs = db.scalars(select(EvidenceDocument).options(defer(EvidenceDocument.extracted_text))
-                          .where(EvidenceDocument.project_id == p.id)).all()
+        docs = db.scalars(project_documents_stmt(user, p.id)).all()
         data["documents"] = [row_dict(d, ["id", "source_document_id", "document_type", "original_filename",
                                           "document_date", "source_description", "is_reference_only", "sha256",
                                           "version", "record_status"]) for d in docs]
@@ -252,6 +251,16 @@ def project_detail(db: Session, user: User, project_id: str) -> dict:
     else:
         data["source_batch"] = None
     return data
+
+
+def project_documents_stmt(user: User, project_id: str):
+    """Documents shown in project detail; same visibility rule as evidence_management (ACTIVE only, and
+    investigation-linked evidence only for roles holding investigation.view)."""
+    stmt = (select(EvidenceDocument).options(defer(EvidenceDocument.extracted_text))
+            .where(EvidenceDocument.project_id == project_id, EvidenceDocument.record_status == "ACTIVE"))
+    if not can(user.role, "investigation.view"):
+        stmt = stmt.where(EvidenceDocument.investigation_id.is_(None))
+    return stmt
 
 
 def create_recommendation(db: Session, user: User, body) -> dict:

@@ -1,5 +1,8 @@
 import hashlib
 import io
+import re
+import unicodedata
+from urllib.parse import quote
 from datetime import date
 
 from sqlalchemy import func, select
@@ -150,6 +153,37 @@ def _resolve_target(db: Session, user: User, project_id: str | None, investigati
     return project, inv.id if inv else None
 
 
+_BIDI = {chr(c) for c in (0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069)}
+_BAD_CHARS = set('"\'`<>:|?*;%')
+
+
+def sanitize_filename(filename: str | None, max_len: int = 200) -> str:
+    """Display-safe original filename: basename only, no control/bidi/line-separator characters, quotes, path
+    separators or '..' runs; length-capped with the extension kept. Never empty."""
+    name = (filename or "").rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    out = []
+    for c in name:
+        if unicodedata.category(c) in ("Cc", "Zl", "Zp") or c in _BIDI or c == chr(0x7F):
+            continue
+        out.append("_" if c in _BAD_CHARS else c)
+    name = re.sub(r"\.{2,}", ".", "".join(out)).strip(" .")
+    if len(name) > max_len:
+        stem, dot, ext = name.rpartition(".")
+        if dot and 0 < len(ext) <= 10:
+            name = stem[:max_len - len(ext) - 1] + "." + ext
+        else:
+            name = name[:max_len]
+    return name or "upload"
+
+
+
+def content_disposition(filename: str | None) -> str:
+    """RFC 6266 / 5987 attachment header; the value is sanitised again so legacy stored names are safe too."""
+    name = sanitize_filename(filename)
+    ascii_name = "".join(c if c.isascii() and c.isprintable() and c != "%" else "_" for c in name) or "evidence"
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
 def upload(db: Session, user: User, *, filename: str, client_mime: str | None, data: bytes, document_type: str,
            project_id: str | None, investigation_id: str | None, source_description: str | None,
            document_date: date | None) -> dict:
@@ -160,7 +194,7 @@ def upload(db: Session, user: User, *, filename: str, client_mime: str | None, d
     eid = new_id("evd")
     key = storage.object_key(eid, 1)
     store.put(key, data)
-    safe_name = (filename or "upload").rsplit("/", 1)[-1].rsplit("\\", 1)[-1][:500]
+    safe_name = sanitize_filename(filename)
     d = EvidenceDocument(id=eid, project_id=project.id, investigation_id=inv_id, document_type=document_type.strip(),
                          original_filename=safe_name, storage_key=key, mime_type=EXT_MIME[ext], file_size=len(data),
                          sha256=digest, uploaded_by=user.id, uploaded_at=utcnow(), version=1,
