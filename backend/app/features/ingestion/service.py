@@ -1,7 +1,7 @@
 import hashlib
 import json
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core import config
@@ -263,7 +263,11 @@ def _persist(db: Session, user: User, batch: IngestionBatch, accepted: dict, dif
                       "conflicting_skipped": sum(len(diff[s]["conflicting"]) for s in differ.SHEETS)}
 
 
+CONFIRM_LOCK_KEY = 815_2028
+
+
 def confirm(db: Session, user: User, batch_id: str, options: dict) -> dict:
+    db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": CONFIRM_LOCK_KEY})
     batch = _visible_batch(db, user, batch_id, for_update=True)
     if batch.status != BatchStatus.PREVIEWED:
         raise ApiError(409, "INVALID_STATE_TRANSITION", "This import batch has already been confirmed.")

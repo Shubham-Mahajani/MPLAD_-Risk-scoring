@@ -11,8 +11,8 @@ export function ScoreBar({ value }) {
   if (value === null || value === undefined) return <span className="muted small">Unavailable</span>;
   const v = Number(value);
   return (
-    <span className="scorebar" title={`${v} / 100`}>
-      <span className="scorebar-fill" style={{ width: `${v}%` }} />
+    <span className="scorewrap" title={`${v} / 100`}>
+      <span className="scorebar"><span className="scorebar-fill" style={{ width: `${v}%` }} /></span>
       <span className="num small">{v.toFixed(1)}</span>
     </span>
   );
@@ -23,7 +23,7 @@ export function DetectorCard({ d, weight }) {
     <div className={`detector${d.available ? "" : " unavailable"}`} data-testid={`detector-${d.detector_type}`}>
       <div className="detector-head">
         <strong>{detectorLabel(d.detector_type)}</strong>
-        <span className="muted small">weight {weight}% · v{d.detector_version}</span>
+        <span className="muted small">{weight != null ? `weight ${weight}% · ` : ""}v{d.detector_version}</span>
       </div>
       <div className="detector-score">
         <ScoreBar value={d.normalised_score} />
@@ -53,12 +53,14 @@ export function AssessmentSummary({ a }) {
   );
 }
 
-export default function RiskPanel({ a }) {
+export default function RiskPanel({ a, project }) {
   if (!a) return <p className="muted small" data-testid="risk-panel-empty">No risk assessment has been run for this project yet.</p>;
   const weights = a.scoring_config?.weights || {};
   return (
     <div className="panel" data-testid="risk-panel">
       <p className="notice">Scores indicate review priority only. They are not probabilities and do not establish wrongdoing. Benchmarks and data here are synthetic.</p>
+      {project?.record_status === "WITHDRAWN" && <div className="error-note" data-testid="historical-assessment-note">Historical assessment: this project is withdrawn and excluded from the review queue and from new analysis runs.</div>}
+      {project && project.record_status !== "WITHDRAWN" && new Date(project.updated_at) > new Date(a.assessed_at) && <p className="notice" data-testid="stale-assessment-note">Project data changed after this assessment ({a.scoring_config_version}); re-run analysis for current scores.</p>}
       <AssessmentSummary a={a} />
       {a.status === "INSUFFICIENT_DATA" && <div className="error-note" data-testid="insufficient-data-note">Insufficient data: detector coverage is below the configured minimum, so no review band is assigned.</div>}
       <div className="detector-grid">{a.detectors.map((d) => <DetectorCard key={d.detector_type} d={d} weight={weights[d.detector_type]} />)}</div>

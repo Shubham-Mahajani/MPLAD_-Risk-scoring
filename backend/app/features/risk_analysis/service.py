@@ -2,7 +2,7 @@ import hashlib
 import json
 from collections import defaultdict
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.core.errors import ApiError
@@ -14,13 +14,14 @@ from app.features.project_management.service import visibility_clause
 from app.features.risk_analysis.detectors import contractor_concentration, cost_outlier, duplicate_scope, payment_progress
 from app.features.risk_analysis.models import BenchmarkReference, DetectorResult, RiskAssessment, ScoringConfig
 from app.features.risk_analysis.scoring.composite import completeness, composite
-from app.shared.base import jsonable, row_dict
+from app.shared.base import jsonable, new_id, row_dict
 from app.shared.enums import Role
 
 P_FIELDS = ["id", "source_project_id", "title", "description", "category", "district_id", "sanctioned_amount",
             "estimated_amount", "quantity", "unit_of_measure", "latitude", "longitude", "start_date", "expected_end_date",
             "project_status", "is_synthetic"]
 TRIGGER_MIN = 25
+RUN_LOCK_KEY = 815_2027
 
 
 def active_config(db: Session) -> ScoringConfig:
@@ -57,12 +58,12 @@ def _peer_key(p):
     return ((p.get("category") or "").lower(), (p.get("unit_of_measure") or "").lower())
 
 
-def _benchmark(db: Session, p: dict):
+def _benchmark(refs: list, p: dict):
     if not p.get("category") or not p.get("unit_of_measure"):
         return None
-    b = db.scalar(select(BenchmarkReference).where(func.lower(BenchmarkReference.category) == p["category"].lower(),
-                                                   func.lower(BenchmarkReference.unit_of_measure) == p["unit_of_measure"].lower())
-                  .order_by(BenchmarkReference.valid_from.desc()).limit(1))
+    match = [b for b in refs if b.category.lower() == p["category"].lower()
+             and b.unit_of_measure.lower() == p["unit_of_measure"].lower()]
+    b = max(match, key=lambda x: x.valid_from, default=None)
     if b is None or (p.get("start_date") and p["start_date"] < b.valid_from):
         return None
     return {"id": b.id, "unit_rate": b.unit_rate, "source_label": b.source_label, "is_synthetic": b.is_synthetic}
@@ -98,6 +99,7 @@ def _cfg_dict(c: ScoringConfig) -> dict:
 
 
 def run(db: Session, user: User, project_ids: list[str] | None) -> dict:
+    db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": RUN_LOCK_KEY})
     cfg = active_config(db)
     q = select(Project).where(visibility_clause(db, user), Project.record_status == "ACTIVE")
     if project_ids:
@@ -107,28 +109,36 @@ def run(db: Session, user: User, project_ids: list[str] | None) -> dict:
     targets = db.scalars(q).all()
     if not targets:
         raise ApiError(422, "INSUFFICIENT_DATA", "No permitted active projects to assess.")
+    ids = [t.id for t in targets]
     pdict, pays, progs, docs = _load(db, {t.district_id for t in targets})
-    benchmarks = {t.id: _benchmark(db, pdict[t.id]) for t in targets}
+    refs = db.scalars(select(BenchmarkReference)).all()
+    benchmarks = {t.id: _benchmark(refs, pdict[t.id]) for t in targets}
+    versions = dict(db.execute(select(RiskAssessment.project_id, func.max(RiskAssessment.assessment_version))
+                               .where(RiskAssessment.project_id.in_(ids)).group_by(RiskAssessment.project_id)).all())
+    db.execute(update(RiskAssessment).where(RiskAssessment.project_id.in_(ids), RiskAssessment.is_latest.is_(True))
+               .values(is_latest=False))
     cd = _cfg_dict(cfg)
-    done = []
+    done, by_district, pending = [], defaultdict(list), []
     for t in targets:
         res = evaluate(t.id, pdict, pays, progs, docs, benchmarks, cd)
-        prev = db.scalar(select(func.max(RiskAssessment.assessment_version)).where(RiskAssessment.project_id == t.id)) or 0
-        db.execute(update(RiskAssessment).where(RiskAssessment.project_id == t.id, RiskAssessment.is_latest.is_(True))
-                   .values(is_latest=False))
-        a = RiskAssessment(project_id=t.id, assessment_version=prev + 1, scoring_config_id=cfg.id,
-                           scoring_config_version=cfg.version, data_completeness=res["completeness"],
-                           input_snapshot_hash=res["snapshot_hash"], assessed_by=user.id, is_latest=True, **res["composite"])
+        a = RiskAssessment(id=new_id("ra"), project_id=t.id, assessment_version=versions.get(t.id, 0) + 1,
+                           scoring_config_id=cfg.id, scoring_config_version=cfg.version,
+                           data_completeness=res["completeness"], input_snapshot_hash=res["snapshot_hash"],
+                           assessed_by=user.id, is_latest=True, **res["composite"])
         db.add(a)
-        db.flush()
-        for o in res["outputs"]:
-            d = json.loads(json.dumps(o.as_dict(), default=jsonable))
-            db.add(DetectorResult(risk_assessment_id=a.id, **d))
-        ledger.record(db, user.id, "RISK_ASSESSMENT_RUN", "risk_assessment", a.id,
-                      {"project_id": t.id, "config_version": cfg.version, "overall_risk_score": res["composite"]["overall_risk_score"],
-                       "coverage": res["composite"]["coverage_score"], "input_snapshot_hash": res["snapshot_hash"]},
-                      t.district_id)
+        pending.extend(DetectorResult(risk_assessment_id=a.id, **json.loads(json.dumps(o.as_dict(), default=jsonable)))
+                       for o in res["outputs"])
+        by_district[t.district_id].append({"assessment_id": a.id, "project_id": t.id,
+                                           "overall_risk_score": res["composite"]["overall_risk_score"],
+                                           "coverage": res["composite"]["coverage_score"],
+                                           "input_snapshot_hash": res["snapshot_hash"]})
         done.append(a.id)
+    db.flush()
+    db.add_all(pending)
+    db.flush()
+    for district_id, items in by_district.items():
+        ledger.record(db, user.id, "RISK_ASSESSMENT_RUN", "risk_run", None,
+                      {"config_version": cfg.version, "assessments": items}, district_id)
     db.commit()
     return {"assessed": len(done), "assessment_ids": done, "scoring_config_version": cfg.version}
 
@@ -141,19 +151,36 @@ PRIORITY = {"CRITICAL": "Review first", "HIGH": "High review priority", "MEDIUM"
             "NOT_ASSESSED": "Insufficient data — complete records before prioritising"}
 
 
+def assessment_dicts(db: Session, assessments: list) -> list[dict]:
+    if not assessments:
+        return []
+    results = defaultdict(list)
+    for r in db.scalars(select(DetectorResult).where(DetectorResult.risk_assessment_id.in_([a.id for a in assessments]))
+                        .order_by(DetectorResult.detector_type)).all():
+        results[r.risk_assessment_id].append(r)
+    cfgs = {c.id: c for c in db.scalars(select(ScoringConfig).where(
+        ScoringConfig.id.in_({a.scoring_config_id for a in assessments}))).all()}
+    out = []
+    for a in assessments:
+        data = row_dict(a, A_FIELDS)
+        data["overall_risk_score"] = float(a.overall_risk_score) if a.overall_risk_score is not None else None
+        data["coverage_score"] = float(a.coverage_score)
+        data["review_priority"] = PRIORITY[a.risk_band]
+        rs = results[a.id]
+        data["detectors"] = [{**row_dict(r, D_FIELDS), "normalised_score": float(r.normalised_score)
+                              if r.normalised_score is not None else None} for r in rs]
+        data["triggered_signals"] = [r.detector_type for r in rs if r.available and r.normalised_score >= TRIGGER_MIN]
+        data["limitations"] = ([f"{r.detector_type}: {r.reason}" for r in rs if not r.available] +
+                               [f"{r.detector_type}: low confidence" for r in rs if r.available and r.confidence == "LOW"])
+        cfg = cfgs[a.scoring_config_id]
+        data["scoring_config"] = {"version": cfg.version, "weights": cfg.weights, "bands": cfg.bands,
+                                  "min_coverage": float(cfg.min_coverage), "notes": cfg.notes}
+        out.append(data)
+    return out
+
+
 def assessment_dict(db: Session, a: RiskAssessment) -> dict:
-    data = row_dict(a, A_FIELDS)
-    data["review_priority"] = PRIORITY[a.risk_band]
-    results = db.scalars(select(DetectorResult).where(DetectorResult.risk_assessment_id == a.id)
-                         .order_by(DetectorResult.detector_type)).all()
-    data["detectors"] = [row_dict(r, D_FIELDS) for r in results]
-    data["triggered_signals"] = [r.detector_type for r in results if r.available and r.normalised_score >= TRIGGER_MIN]
-    data["limitations"] = ([f"{r.detector_type}: {r.reason}" for r in results if not r.available] +
-                           [f"{r.detector_type}: low confidence" for r in results if r.available and r.confidence == "LOW"])
-    cfg = db.get(ScoringConfig, a.scoring_config_id)
-    data["scoring_config"] = {"version": cfg.version, "weights": cfg.weights, "bands": cfg.bands,
-                              "min_coverage": jsonable(cfg.min_coverage), "notes": cfg.notes}
-    return data
+    return assessment_dicts(db, [a])[0]
 
 
 def get_assessment(db: Session, user: User, assessment_id: str) -> dict:
@@ -181,9 +208,8 @@ def queue(db: Session, user: User, filters: dict, offset: int, limit: int):
                                     RiskAssessment.overall_risk_score.desc().nulls_last(), Project.source_project_id)
                       .offset(offset).limit(limit)).all()
     items = []
-    for a, p in rows:
-        d = assessment_dict(db, a)
-        d.pop("scoring_config")
+    for (a, p), d in zip(rows, assessment_dicts(db, [a for a, _ in rows])):
+        d["weights"] = d.pop("scoring_config")["weights"]
         d["project"] = {"id": p.id, "source_project_id": p.source_project_id, "title": p.title,
                         "district_name": p.district.name, "category": p.category, "is_synthetic": p.is_synthetic}
         items.append(d)

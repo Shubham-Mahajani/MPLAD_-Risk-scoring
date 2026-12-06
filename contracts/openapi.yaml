@@ -342,3 +342,33 @@ components:
         severity: { $ref: "#/components/schemas/IssueSeverity" }
         code: { type: string }
         message: { type: string }
+    DetectorResult:
+      type: object
+      properties:
+        detector_type: { $ref: "#/components/schemas/DetectorType" }
+        detector_version: { type: string }
+        available: { type: boolean }
+        normalised_score: { type: [number, "null"], minimum: 0, maximum: 100, description: null when unavailable (never zero) }
+        severity: { type: string }
+        confidence: { type: string, enum: [NONE, LOW, MEDIUM] }
+        reason: { type: string }
+        raw_metric: { type: object }
+        evidence_refs: { type: array, items: { type: string } }
+        calculation_metadata: { type: object }
+    RiskAssessment:
+      type: object
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        assessment_version: { type: integer }
+        scoring_config_version: { type: string }
+        overall_risk_score: { type: [number, "null"] }
+        risk_band: { $ref: "#/components/schemas/RiskBand" }
+        review_priority: { type: string }
+        coverage_score: { type: number, minimum: 0, maximum: 1 }
+        data_completeness: { type: object, properties: { score: { type: number }, missing: { type: array, items: { type: string } } } }
+        status: { type: string, enum: [COMPLETED, INSUFFICIENT_DATA] }
+        input_snapshot_hash: { type: string }
+        triggered_signals: { type: array, items: { $ref: "#/components/schemas/DetectorType" } }
+        limitations: { type: array, items: { type: string } }
+        detectors: { type: array, items: { $ref: "#/components/schemas/DetectorResult" } }

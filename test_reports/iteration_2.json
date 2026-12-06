@@ -1,0 +1,58 @@
+{
+  "summary": "Tested Phase 2 against the Supabase-backed backend. Regression (Phase 1 live e2e, 18 tests) passes after making 4 tests safe to re-run against the current data; unit+integration pass (48). New live suite test_live_import_diff_and_risk.py (17 tests) passes in full. Import diff: the original re-upload showed everything unchanged with can_confirm=false. The corrected preview showed projects new 1 (SYN-P-0061), updated 1 (SYN-P-0001 sanctioned_amount 2263500.00->2489800, with field/current/incoming), removed 1 (SYN-P-0005), and payments updated 1 (SYN-PAY-00001). Confirming with {} only created SYN-P-0061 (SYN-P-0001 stayed v1, SYN-P-0005 stayed ACTIVE). A stale second preview returned 409 INVALID_STATE_TRANSITION. withdraw_missing hid SYN-P-0005 from the default list, and it shows with ?record_status=WITHDRAWN. Updates applied through the UI apply-updates-checkbox gave SYN-P-0001 version 2. The audit events RECORD_UPDATED_BY_IMPORT and RECORD_WITHDRAWN_BY_IMPORT exist. Risk: run permissions (only AUD and ADM can run), queue permissions (AUD and DA can view; MP, IA and ADM get 403), Northbrook isolation (404), the 4 detectors with null scores when unavailable, ordering with INSUFFICIENT_DATA last, the band filter, re-runs (assessment_version+1 with the same hash and score), and the admin synthetic run all work. UI: the diff panel, tabs, checkboxes and confirm note work. The auditor sees the queue, can expand rows into detector cards and limitations, has the run button, and the project risk panel shows the 'Not available — not scored as zero' label. The authority sees the queue without the run button. MP and IA have no nav entry, no risk section, and get risk-forbidden on direct URL. Withdrawn and version tags render. Bugs found: concurrent risk runs return 500; admin sees a FORBIDDEN error on the risk queue page; detector cards in the queue show 'weight %'; the risk run is slow (~25s for 19 projects) and the queue is slow (~7.5s per page).",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/v1/risk-assessments", "issue": "Two concurrent runs by the same auditor: the first returns 201, the second returns 500 INTERNAL_ERROR (psycopg2 UniqueViolation on uq_assessment_version; the version is computed as max+1 with no lock). The data stays consistent because of the rollback, but the error is unhandled. Fix: take pg_advisory_xact_lock (per district or global) or SELECT ... FOR UPDATE before computing versions, or catch IntegrityError and return 409 ANALYSIS_IN_PROGRESS. The 500 envelope also has an empty request_id.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/v1/risk-assessments", "issue": "Slow: about 25s for 19 projects over the Supabase pooler. Each project does its own max(version) query, update, benchmark query, ledger hash-chain write and flush. Batch the version lookup, the benchmarks and the is_latest update, and flush once."},
+      {"endpoint": "GET /api/v1/risk-queue", "issue": "About 7.5s for one page of 25, and project detail takes about 3.2s. assessment_dict runs a detector query and a ScoringConfig query per item (N+1). Load detectors with selectinload or one IN query."},
+      {"endpoint": "GET /api/v1/risk-queue, /risk-assessments/{id}", "issue": "Inconsistent types: overall_risk_score and coverage_score are strings (Decimal) while data_completeness.score is a float. contracts/openapi.yaml has no schema for the assessment or queue item."},
+      {"endpoint": "POST /api/v1/ingestion/{id}/confirm", "issue": "The fingerprint re-check plus FOR UPDATE only locks the batch row. Two different preview batches confirmed at exactly the same time could both pass the fingerprint check before either commits, and both apply updates. Add a global pg_advisory_xact_lock for ingestion confirm."},
+      {"endpoint": "Diff payload", "issue": "Incoming values are not normalised, e.g. sanctioned_amount current '2263500.00' vs incoming '2489800'. Money should always be shown with 2 decimals, as in iteration_1."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "RiskQueuePage QueueRow expanded detail", "issue": "DetectorCard is rendered with weight={null}, so each card header reads 'weight % · v1.0.0'. Pass the weights (keep scoring_config.weights in the queue response or fetch the config), or hide the weight when it is null.", "selector": "[data-testid=queue-row-detail] [data-testid^=detector-]", "priority": "MEDIUM"},
+      {"component": "Layout nav + RiskQueuePage for PLATFORM_ADMIN", "issue": "The admin has risk.run but not risk.view, so the nav shows 'Risk review queue'. The page still calls GET /risk-queue, which returns 403, so a red 'FORBIDDEN — Your role is not permitted…' error appears above 'Analysis can be run, but the queue view is not part of your role'. Skip load() when !can('risk.view').", "selector": "[data-testid=nav-risk-queue], [data-testid=risk-queue-page]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Risk queue / RiskPanel ScoreBar", "issues": ["The score number is drawn on top of the dark fill bar. For small values (e.g. 8.4, 20.0) the first digits sit on the dark fill and are hard to read; put the number outside the bar or give it a contrasting background."]},
+      {"screen": "Withdrawn project detail", "issues": ["SYN-P-0005 (Withdrawn) still shows its last risk assessment (demo-v1, run 1) without saying it is historical or that withdrawn projects are left out of the queue. Add a note. Also consider flagging the latest assessment as stale when the record version is newer than the one assessed."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/e2e/test_live_import_diff_and_risk.py",
+    "/app/backend/tests/e2e/test_live_clerk_api.py",
+    "/app/test_reports/pytest/iteration_2_diff_risk.xml",
+    "/app/test_reports/pytest/iteration_2_regression.xml"
+  ],
+  "action_items": [
+    "Serialise risk runs (advisory lock) or map IntegrityError to 409; never return 500 for concurrent runs",
+    "Do not call /risk-queue when the user lacks risk.view (admin); consider hiding the nav for admin or linking to a run-only view",
+    "Fix 'weight %' in the queue detector cards",
+    "Speed up the risk run and the queue (N+1 queries over the Supabase pooler): ~25s run, ~7.5s queue page",
+    "Use consistent numeric types for overall_risk_score, coverage_score and data_completeness.score, and add assessment and queue schemas to openapi.yaml",
+    "Add a global advisory lock to ingestion confirm; normalise money in diff incoming values",
+    "Label historical assessments on withdrawn or updated projects"
+  ],
+  "critical_code_review_comments": [
+    "risk_analysis/service.run: version = max+1 per project with no lock, so concurrent runs fail with UniqueViolation (verified live: 500).",
+    "risk_analysis/service.queue/assessment_dict: per-item detector and ScoringConfig queries (N+1).",
+    "ingestion/service.confirm: the lock covers only the batch row; cross-batch confirms can race. differ._removed treats only ACTIVE projects as removable (good). Children of a withdrawn project (payments, progress) stay ACTIVE and still count in the district cohorts of other projects' contractor-concentration detector.",
+    "Layout.jsx shows nav-risk-queue for risk.run OR risk.view; RiskQueuePage always loads the queue.",
+    "e2e test_live_clerk_api.test_admin_users_and_access_update demoted admin+clerk_test to DISTRICT_AUDITOR. The last-admin guard correctly did not fire because the real bootstrap admin also exists. Restored with dev_test_users.py, and the test now probes the guard only when there is a single admin."
+  ],
+  "updated_files": [
+    "/app/backend/tests/e2e/test_live_import_diff_and_risk.py (new)",
+    "/app/backend/tests/e2e/test_live_clerk_api.py (re-runnable: guard probe only with a single admin, picks a SYN-P project for the provenance check, DUPLICATE_FILE expectation removed because the sample SHA changed, tolerant temp-user precondition)"
+  ],
+  "success_rate": {"backend": "97% (34/35 checks; concurrent-run 500 failed)", "frontend": "90% (all requested flows pass; 2 UI bugs)"},
+  "seed_data_creation": "As the briefing requested, the synthetic sample data in the user's Supabase was changed: SYN-P-0061 created (batch confirmed with {}); SYN-P-0005 withdrawn (API, withdraw_missing); SYN-P-0001 sanctioned 2263500.00->2489800.00 (v2) and SYN-PAY-00001 amount 474620.47->479620.47 (UI apply_updates). About 10 risk-assessment runs were added for the Kestrel projects (versions now around 9 or more). Several PREVIEWED batches were added. New TEST_T1 recommendation projects were created by the regression suite (no delete API exists); the e2e suite has been creating these since iteration_1. The Clerk temp user test_t1_tmp was left deactivated. admin+clerk_test was briefly demoted by the old e2e test and then restored.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The corrected workbook is now APPLIED in Supabase, so diff tests in test_live_import_diff_and_risk.py that need fresh data skip themselves automatically. Previewing the ORIGINAL workbook now shows SYN-P-0001 updated (revert), SYN-P-0061 removed and SYN-P-0005 conflicting (withdrawn). Do not confirm it unless you mean to revert. Run order: dev_test_users.py --tickets, then t1_make_temp_user.py, then pytest tests/e2e (under /etc/supervisor/emergent-env-exec). Tickets are single-use; regenerate before each browser run. The UI is slow (queue ~7.5s, detail ~3s): wait for selectors with a 30s timeout and do not rely on fixed sleeps. auditor.kestrel sees 19 Kestrel projects; queue items include TEST_T1 recommendations, whose source_project_id is the prj_ id.",
+  "rca of the issue": "Concurrent risk-run 500: service.run reads max(assessment_version) and inserts prev+1 in a READ COMMITTED transaction without a lock. Two parallel requests read the same max, so the second commit violates uq_assessment_version (and uq_latest_assessment). Reproduce with 2 parallel POST /api/v1/risk-assessments {} as auditor.kestrel. Mitigate with SELECT pg_advisory_xact_lock(hashtext('risk-run')) at the start of run(), or catch IntegrityError and return 409."
+}

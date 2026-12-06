@@ -24,7 +24,7 @@ function QueueRow({ item, rank, open, onToggle }) {
       </tr>
       {open && (
         <tr className="expand"><td colSpan={8}>
-          <div className="detector-grid" data-testid="queue-row-detail">{item.detectors.map((d) => <DetectorCard key={d.detector_type} d={d} weight={null} />)}</div>
+          <div className="detector-grid" data-testid="queue-row-detail">{item.detectors.map((d) => <DetectorCard key={d.detector_type} d={d} weight={item.weights?.[d.detector_type]} />)}</div>
           {item.limitations.length > 0 && <ul className="caveats small" data-testid="queue-limitations">{item.limitations.map((l) => <li key={l}>{l}</li>)}</ul>}
         </td></tr>
       )}
@@ -43,10 +43,12 @@ export default function RiskQueuePage() {
   const [running, setRunning] = useState(false);
   const [runInfo, setRunInfo] = useState(null);
 
+  const canView = can("risk.view");
   const load = useCallback(() => {
+    if (!canView) return;
     api.get("/risk-queue", { params: { page, page_size: 25, ...(band ? { risk_band: band } : {}) } })
       .then((r) => { setResult(r.data); setError(null); }).catch((e) => setError(errorMessage(e)));
-  }, [api, page, band]);
+  }, [api, page, band, canView]);
   useEffect(load, [load]);
 
   const run = async () => {

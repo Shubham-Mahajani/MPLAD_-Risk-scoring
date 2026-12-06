@@ -114,7 +114,7 @@ export default function ProjectDetailPage() {
         {"payments_total" in p && <Fact label="Payments recorded" testId="fact-payments-total"><Money value={p.payments_total} /></Fact>}
       </dl>
       {p.description && <p className="description">{p.description}</p>}
-      {"latest_assessment" in p && <Section title="Risk signals (review priority)" testId="project-risk-section"><RiskPanel a={p.latest_assessment} /></Section>}
+      {"latest_assessment" in p && <Section title="Risk signals (review priority)" testId="project-risk-section"><RiskPanel a={p.latest_assessment} project={p} /></Section>}
       {can("project.assign_agency") && !["COMPLETED", "CANCELLED", "REJECTED"].includes(p.project_status) && <AssignAgencyForm project={p} onDone={load} />}
       {p.assignments && <Section title="Agency assignments" count={p.assignments.length}><SimpleTable columns={ASG_COLS} rows={p.assignments} empty="No agency has been assigned." testId="assignments-table" /></Section>}
       {p.payments && <Section title="Payments" count={p.payments.length}><SimpleTable columns={PAY_COLS} rows={p.payments} empty="No payments recorded." testId="payments-table" /></Section>}

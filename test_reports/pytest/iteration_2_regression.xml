@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="18" time="75.240" timestamp="2026-12-06T11:44:10.680659+00:00" hostname="agent-env-32e411aa-2cc5-44be-8e1a-bbcb6e6d08ba"><testcase classname="tests.e2e.test_live_clerk_api" name="test_health" time="0.678" /><testcase classname="tests.e2e.test_live_clerk_api" name="test_unauthenticated_projects_401" time="0.130" /><testcase classname="tests.e2e.test_live_clerk_api" name="test_pending_user" time="1.894" /><testcase classname="tests.e2e.test_live_clerk_api" name="test_reupload_duplicate_and_confirm_refused" time="5.510"><failure message="assert (0 == 0 and True is False)">def test_reupload_duplicate_and_confirm_refused():
+        with open(WB, "rb") as f:
+            r = post("authority.kestrel", "/ingestion/preview", files={"file": ("synthetic_mplads_workbook.xlsx", f)})
+        assert r.status_code == 201, r.text
+        b = r.json()["data"]
+        assert len(b["file_sha256"]) == 64
+        codes = {(i["severity"], i["code"]) for i in b["issues"]}
+        # DUPLICATE_FILE only appears if this exact file (same SHA-256) was confirmed before; the sample was regenerated.
+&gt;       assert b["summary"]["diff"]["projects"]["new"] == 0 and b["summary"]["can_confirm"] is False
+E       assert (0 == 0 and True is False)
+
+tests/e2e/test_live_clerk_api.py:80: AssertionError</failure></testcase><testcase classname="tests.e2e.test_live_clerk_api" name="test_confirmed_batch_has_expected_errors_and_second_confirm_409" time="4.667" /><testcase classname="tests.e2e.test_live_clerk_api" name="test_ingestion_forbidden_for_ia_and_mp" time="1.843" /><testcase classname="tests.e2e.test_live_clerk_api" name="test_other_user_cannot_confirm_batch" time="2.653" /><testcase classname="tests.e2e.test_live_clerk_api" name="test_auditor_kestrel_scope" time="3.492" /><testcase classname="tests.e2e.test_live_clerk_api" name="test_auditor_northbrook_sees_no_aranya" time="3.997" /><testcase classname="tests.e2e.test_live_clerk_api" name="test_ia_scope" time="3.515" /><testcase classname="tests.e2e.test_live_clerk_api" name="test_mp_detail_progress_no_payments" time="4.018" /><testcase classname="tests.e2e.test_live_clerk_api" name="test_auditor_detail_has_payments_and_provenance" time="4.376" /><testcase classname="tests.e2e.test_live_clerk_api" name="test_admin_metadata_only_and_logged" time="5.580" /><testcase classname="tests.e2e.test_live_clerk_api" name="test_recommendation_scope_and_role" time="6.135" /><testcase classname="tests.e2e.test_live_clerk_api" name="test_assignment_flow" time="21.759" /><testcase classname="tests.e2e.test_live_clerk_api" name="test_admin_users_and_access_update" time="0.947"><failure message="KeyError: 'data'">ref = {'j': {'Kestrel Synthetic Constituency': 'jur_d6c63c30d75b43eea38b7bf1e6347211', 'Kestrel District': 'jur_17aad5f600f2...: 'SYN-IA-004', 'name': 'Northbrook Block Development Office (Synthetic)', 'agency_type': 'SYNTHETIC_DEMO', ...}, ...}}
+
+    def test_admin_users_and_access_update(ref):
+        tmp = json.loads(Path("/tmp/t1_temp_user.json").read_text())
+        th = {"Authorization": f"Bearer {tmp['token']}"}
+&gt;       me = requests.get(f"{API}/auth/me", headers=th, timeout=30).json()["data"]
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'data'
+
+tests/e2e/test_live_clerk_api.py:210: KeyError</failure></testcase><testcase classname="tests.e2e.test_live_clerk_api" name="test_audit_chain" time="1.885" /><testcase classname="tests.e2e.test_live_clerk_api" name="test_audit_scoped_for_ia" time="2.073" /></testsuite></testsuites>
