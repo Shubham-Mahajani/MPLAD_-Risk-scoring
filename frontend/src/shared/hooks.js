@@ -13,6 +13,13 @@ function toError(err) {
 // stale entries are served instantly and revalidated in the background.
 // ---------------------------------------------------------------------------
 const FRESH_MS = 30000;
+// Slow-changing reference data stays fresh much longer (still revalidated in the background when stale;
+// any mutation calling invalidate(prefix) drops it immediately).
+const REF_FRESH_MS = 600000;
+const REF_PREFIXES = ["/jurisdictions", "/agencies", "/auth/roles", "/benchmarks", "/price-indices", "/risk-configs"];
+function freshFor(path) {
+  return REF_PREFIXES.some((p) => path.startsWith(p)) ? REF_FRESH_MS : FRESH_MS;
+}
 const MAX_ENTRIES = 200;
 const cache = new Map(); // key -> {data, meta, ts, path}
 const inflight = new Map(); // key -> {ctrl, subs, keep, promise}
@@ -73,7 +80,7 @@ export function usePrefetch() {
     (path, params) => {
       const key = `${userId || "anon"}|${path}|${stableKey(params)}`;
       const hit = cache.get(key);
-      if (hit && Date.now() - hit.ts < FRESH_MS) return;
+      if (hit && Date.now() - hit.ts < freshFor(path)) return;
       const e = request(api, key, path, cleanParams(params));
       e.keep = true;
       e.promise.catch(() => {});
@@ -119,7 +126,7 @@ export function useFetch(path, params, { enabled = true } = {}) {
     const force = tick !== lastTick.current;
     lastTick.current = tick;
     const hit = cache.get(key);
-    const fresh = hit && !force && Date.now() - hit.ts < FRESH_MS;
+    const fresh = hit && !force && Date.now() - hit.ts < freshFor(path);
     if (fresh) {
       setSt((s) => (s.data === hit.data && s.doneKey === key && !s.valKey && !s.errKey
         ? s : { path, data: hit.data, meta: hit.meta, doneKey: key, valKey: null, errKey: null, error: null }));

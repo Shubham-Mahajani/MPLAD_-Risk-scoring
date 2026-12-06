@@ -33,8 +33,11 @@ function usePopover() {
     const onDown = (e) => { if (wrap.current && !wrap.current.contains(e.target)) setOpen(false); };
     const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(true); } };
     document.addEventListener("mousedown", onDown);
+    const onOut = (e) => { if (e.relatedTarget && wrap.current && !wrap.current.contains(e.relatedTarget)) setOpen(false); };
+    const w = wrap.current;
     document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+    w?.addEventListener("focusout", onOut);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); w?.removeEventListener("focusout", onOut); };
   }, [open, close]);
   return { open, setOpen, wrap, btn, close };
 }
@@ -173,7 +176,8 @@ export function ProfileMenu({ me, onShortcuts }) {
     else if (e.key === "Tab") { pop.setOpen(false); return; }
     if (next) { e.preventDefault(); next.focus(); }
   };
-  const run = (fn) => () => { pop.setOpen(false); fn(); };
+  // close with focus return first, open any dialog on the next frame so it records the menu button (not <body>) as its return target
+  const run = (fn) => () => { pop.close(true); requestAnimationFrame(() => fn()); };
   const onBtnKey = (e) => { if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !pop.open) { e.preventDefault(); pop.setOpen(true); } };
 
   const roleText = me?.role ? labelRole(me.role, lang) : t("commonNoRoleAssigned");
@@ -322,9 +326,11 @@ export function CommandPalette({ open, onClose, pages }) {
 /* ---- search trigger ---- */
 export function SearchButton({ onClick }) {
   const { t } = useLang();
+  let slashOff = false;
+  try { slashOff = window.localStorage.getItem("mplads.shortcuts.off") === "1"; } catch { /* ignore */ }
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || "");
   return (
-    <button type="button" className="tb-search" onClick={onClick} aria-label={t("search")} aria-keyshortcuts="Control+K Meta+K /" data-testid="global-search-button">
+    <button type="button" className="tb-search" onClick={onClick} aria-label={t("search")} aria-keyshortcuts={slashOff ? "Control+K Meta+K" : "Control+K Meta+K /"} data-testid="global-search-button">
       <Search size={16} aria-hidden="true" />
       <span className="tb-search-text">{t("search")}…</span>
       <kbd aria-hidden="true">{mac ? "⌘K" : "Ctrl K"}</kbd>

@@ -1,4 +1,5 @@
 import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, Info, Loader2, Lock, OctagonAlert, X } from "lucide-react";
 import { formatINRCompact, formatINRFull } from "./format";
@@ -43,7 +44,7 @@ function TagImpl({ children, tone = "neutral", testId }) {
 
 export function Spinner({ label }) {
   const { t } = useLang();
-  return <div className="spinner" data-testid="loading-indicator"><Loader2 size={16} className="spin" /> {label ?? t("commonLoading")}…</div>;
+  return <div className="spinner" role="status" data-testid="loading-indicator"><Loader2 size={16} className="spin" /> {label ?? t("commonLoading")}…</div>;
 }
 
 
@@ -56,7 +57,7 @@ export function NoAccess({ title, allowed, children, error, testId = "no-access"
       <h2 className="no-access-title">{heading}</h2>
       {allowed && <p className="no-access-who">{t("commonNoAccessAvailableTo")} <strong>{allowed}</strong>.</p>}
       <p className="muted">{children || t("commonNoAccessDefaultBody")}</p>
-      <div className="no-access-actions">
+      <div className="no-access-actions btn-group-equal">
         <Link className="btn btn-primary" to="/home" data-testid="no-access-home">{t("commonNoAccessGoHome")}</Link>
         <Link className="btn btn-ghost" to="/help#roles" data-testid="no-access-help">{t("commonNoAccessRoleQuestion")}</Link>
       </div>
@@ -113,8 +114,8 @@ function PagerImpl({ meta, onPage }) {
   return (
     <div className="pager" data-testid="pager">
       <span className="muted">{t("commonPagerSummary", { total: meta.total, page: meta.page, pages })}</span>
-      <button className="btn btn-ghost" disabled={meta.page <= 1} onClick={() => onPage(meta.page - 1)} data-testid="pager-prev">{t("commonPrevious")}</button>
-      <button className="btn btn-ghost" disabled={meta.page >= pages} onClick={() => onPage(meta.page + 1)} data-testid="pager-next">{t("commonNext")}</button>
+      <button className="btn btn-ghost btn-equal pager-btn" disabled={meta.page <= 1} onClick={() => onPage(meta.page - 1)} data-testid="pager-prev">{t("commonPrevious")}</button>
+      <button className="btn btn-ghost btn-equal pager-btn" disabled={meta.page >= pages} onClick={() => onPage(meta.page + 1)} data-testid="pager-next">{t("commonNext")}</button>
     </div>
   );
 }
@@ -206,6 +207,14 @@ export function DataTable({ children, tall = false, sticky = false, caption, com
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
+    if (responsive === "cards") {
+      // display:block in card mode drops native table semantics in some AT: restore them explicitly
+      root.querySelector("table")?.setAttribute("role", "table");
+      root.querySelectorAll("thead, tbody, tfoot").forEach((e) => e.setAttribute("role", "rowgroup"));
+      root.querySelectorAll("tr").forEach((e) => e.setAttribute("role", "row"));
+      root.querySelectorAll("th").forEach((e) => e.setAttribute("role", e.closest("thead") ? "columnheader" : "rowheader"));
+      root.querySelectorAll("td").forEach((e) => e.setAttribute("role", "cell"));
+    }
     const heads = Array.from(root.querySelectorAll("thead tr:last-child th"));
     const labels = heads.map((h) => (h.getAttribute("aria-label") || h.textContent || "").trim());
     root.querySelectorAll("tbody tr").forEach((tr) => {
@@ -265,16 +274,16 @@ export function Pagination({ page, pageSize, total, onPage, onPageSize, sizes = 
       <span className="muted" aria-live="polite">{t("commonRangeSummary", { from, to: Math.min(total, page * pageSize), total })}</span>
       {onPageSize && (
         <label className="pager-size">{t("commonRows")}
-          <select value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))}>{sizes.map((n) => <option key={n} value={n}>{n}</option>)}</select>
+          <Select size="sm" value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))} options={sizes.map((n) => ({ value: n, label: String(n) }))} />
         </label>
       )}
-      <button type="button" className="btn btn-ghost btn-sm" disabled={page <= 1} onClick={() => onPage(page - 1)} data-testid={`${testId}-prev`}>{t("commonPrevious")}</button>
+      <button type="button" className="btn btn-ghost btn-sm btn-equal pager-btn" disabled={page <= 1} onClick={() => onPage(page - 1)} data-testid={`${testId}-prev`}>{t("commonPrevious")}</button>
       <span className="pager-pages">
         {items.map((n) => (typeof n === "string"
           ? <span key={n} className="pager-gap" aria-hidden="true">…</span>
           : <button key={n} type="button" className="pager-page" aria-current={n === page ? "page" : undefined} aria-label={t("commonPageN", { n })} onClick={() => onPage(n)}>{n}</button>))}
       </span>
-      <button type="button" className="btn btn-ghost btn-sm" disabled={page >= pages} onClick={() => onPage(page + 1)} data-testid={`${testId}-next`}>{t("commonNext")}</button>
+      <button type="button" className="btn btn-ghost btn-sm btn-equal pager-btn" disabled={page >= pages} onClick={() => onPage(page + 1)} data-testid={`${testId}-next`}>{t("commonNext")}</button>
     </nav>
   );
 }
@@ -291,27 +300,19 @@ export function FilterBar({ children, actions, testId }) {
 export function FormField({ label, hint, error, required, children, htmlFor, className }) {
   const auto = useId();
   const id = htmlFor || auto;
-  const describedBy = error ? `${id}-err` : hint ? `${id}-hint` : undefined;
+  const describedBy = [hint && `${id}-hint`, error && `${id}-err`].filter(Boolean).join(" ") || undefined;
   return (
     <div className={cx("field", className)}>
       <label className="field-label" htmlFor={id}>{label}{required && <span className="req" aria-hidden="true">*</span>}</label>
-      {typeof children === "function" ? children({ id, "aria-invalid": error ? "true" : undefined, "aria-describedby": describedBy }) : children}
-      {hint && !error && <span className="field-hint" id={`${id}-hint`}>{hint}</span>}
-      {error && <span className="field-error" id={`${id}-err`} role="alert">{error}</span>}
+      {typeof children === "function" ? children({ id, "aria-invalid": error ? "true" : undefined, "aria-describedby": describedBy, ...(required ? { required: true, "aria-required": "true" } : {}) }) : children}
+      {hint && <span className="field-hint" id={`${id}-hint`}>{hint}</span>}
+      {error && <span className="field-error" id={`${id}-err`}>{error}</span>}
     </div>
   );
 }
 
-export function Select({ options, children, placeholder, ...props }) {
-  return (
-    <select {...props}>
-      {placeholder !== undefined && <option value="">{placeholder}</option>}
-      {options
-        ? options.map((o) => (typeof o === "string" ? <option key={o} value={o}>{o}</option> : <option key={o.value} value={o.value}>{o.label}</option>))
-        : children}
-    </select>
-  );
-}
+/** Shared dropdown: custom accessible listbox (see Combobox) with the same props as the former native select. */
+export function Select(props) { return <Combobox {...props} />; }
 
 export function Hint({ children }) {
   return <p className="hint">{children}</p>;
@@ -320,7 +321,7 @@ export function Hint({ children }) {
 function SkeletonImpl({ lines = 3, height = 14, width = "100%", testId = "skeleton" }) {
   const { t } = useLang();
   return (
-    <div className="skeleton-stack" aria-busy="true" aria-live="polite" data-testid={testId}>
+    <div className="skeleton-stack" aria-busy="true" data-testid={testId}>
       <span className="sr-only">{t("commonLoading")}</span>
       {Array.from({ length: lines }).map((_, i) => (
         <span key={i} className="skeleton" style={{ height, width: i === lines - 1 && lines > 1 ? "62%" : width }} />
@@ -345,9 +346,13 @@ function ProgressBarImpl({ value = 0, max = 100, tone = "accent", label, showVal
 export function Tabs({ tabs, value, onChange, label, testId }) {
   const { t } = useLang();
   const onKey = (e, i) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    let n = null;
+    if (e.key === "ArrowRight") n = (i + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") n = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") n = 0;
+    else if (e.key === "End") n = tabs.length - 1;
+    if (n === null) return;
     e.preventDefault();
-    const n = (i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
     onChange(tabs[n].id);
     document.getElementById(`tab-${tabs[n].id}`)?.focus();
   };
@@ -355,6 +360,7 @@ export function Tabs({ tabs, value, onChange, label, testId }) {
     <div className="tabs" role="tablist" aria-label={label ?? t("commonSections")} data-testid={testId}>
       {tabs.map((t, i) => (
         <button key={t.id} id={`tab-${t.id}`} role="tab" type="button" className="tab" aria-selected={value === t.id}
+          aria-controls={value === t.id ? `tabpanel-${t.id}` : undefined}
           tabIndex={value === t.id ? 0 : -1} onClick={() => onChange(t.id)} onKeyDown={(e) => onKey(e, i)} data-testid={t.testId || `tab-${t.id}`}>
           {t.label}{t.count !== undefined && t.count !== null && <span className="count">{t.count}</span>}
         </button>
@@ -375,6 +381,7 @@ export function Stepper({ steps, current = 0 }) {
           <li key={item.label} className={cx("step", st)} aria-current={st === "current" ? "step" : undefined}>
             <span className="step-dot">{st === "done" ? <CheckCircle2 size={16} aria-hidden="true" /> : i + 1}</span>
             <span className="step-label">{item.label}</span>
+            {st === "done" && <span className="sr-only">{t("pillCOMPLETED")}</span>}
             {item.description && <span className="step-desc">{item.description}</span>}
           </li>
         );
@@ -427,6 +434,7 @@ export function IconButton({ icon: Icon, label, small = false, ...props }) {
 /* ---- Modal / Drawer: focus-trapped, Esc closes, restores focus ---- */
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+const DIALOG_STACK = [];
 function useDialog(open, onClose, ref) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -436,9 +444,14 @@ function useDialog(open, onClose, ref) {
     const node = ref.current;
     const first = node?.querySelector("[data-autofocus]") || node?.querySelector(".modal-body " + FOCUSABLE.split(", ").join(", .modal-body ")) || node;
     first?.focus();
+    DIALOG_STACK.push(node);
+    document.getElementById("root")?.setAttribute("inert", "");
     const bodyOverflow = document.body.style.overflow;
+    const htmlOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
     const onKey = (e) => {
+      if (DIALOG_STACK[DIALOG_STACK.length - 1] !== node) return; // only the top-most dialog handles keys
       if (e.key === "Escape") { e.stopPropagation(); closeRef.current?.(); return; }
       if (e.key !== "Tab" || !node) return;
       const items = Array.from(node.querySelectorAll(FOCUSABLE));
@@ -451,7 +464,11 @@ function useDialog(open, onClose, ref) {
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
+      const at = DIALOG_STACK.indexOf(node);
+      if (at >= 0) DIALOG_STACK.splice(at, 1);
+      if (!DIALOG_STACK.length) document.getElementById("root")?.removeAttribute("inert");
       document.body.style.overflow = bodyOverflow;
+      document.documentElement.style.overflow = htmlOverflow;
       if (prev && prev.focus) prev.focus();
     };
   }, [open, ref]);
@@ -463,7 +480,7 @@ function DialogShell({ open, onClose, title, children, footer, size, testId, dra
   const titleId = useId();
   useDialog(open, onClose, ref);
   if (!open) return null;
-  return (
+  return createPortal(
     <div className={cx("overlay", drawer && "drawer-host")} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
       <div ref={ref} className={cx(drawer ? "drawer" : "modal", size)} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} data-testid={testId}>
         <div className="modal-head">
@@ -473,7 +490,8 @@ function DialogShell({ open, onClose, title, children, footer, size, testId, dra
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -499,39 +517,49 @@ export function ConfirmDialog({ open, title, message, confirmLabel, cancelLabel,
 const ToastContext = createContext(null);
 const TOAST_ICON = { ok: CheckCircle2, error: AlertTriangle, warn: AlertTriangle, info: Info };
 
+function ToastItem({ item, paused, dismiss, label }) {
+  const Icon = TOAST_ICON[item.tone] || Info;
+  useEffect(() => {
+    if (paused || !item.duration) return undefined;
+    const h = setTimeout(() => dismiss(item.id), item.duration);
+    return () => clearTimeout(h);
+  }, [paused, item.duration, item.id, dismiss]);
+  return (
+    <div className={cx("toast", `tone-${item.tone}`)} role={item.tone === "error" ? "alert" : "status"} data-testid="toast">
+      <Icon size={18} aria-hidden="true" />
+      <div className="toast-msg">{item.title && <strong>{item.title}</strong>}{item.message}</div>
+      <button type="button" className="toast-x" aria-label={label} onClick={() => dismiss(item.id)}><X size={14} /></button>
+    </div>
+  );
+}
+
 export function ToastProvider({ children }) {
   const { t: trUi } = useLang();
   const [items, setItems] = useState([]);
+  const [paused, setPaused] = useState(false);
   const seq = useRef(0);
   const dismiss = useCallback((id) => setItems((xs) => xs.filter((x) => x.id !== id)), []);
+  // duration: ms, or 0/null = stays until dismissed (errors). Timers pause while the pointer or keyboard focus is inside the region.
   const push = useCallback((message, opts = {}) => {
     const id = ++seq.current;
-    setItems((xs) => [...xs, { id, message, tone: opts.tone || "info", title: opts.title }]);
-    setTimeout(() => dismiss(id), opts.duration ?? 5000);
+    const duration = opts.duration !== undefined ? opts.duration : opts.tone === "error" ? 0 : 8000;
+    setItems((xs) => [...xs, { id, message, tone: opts.tone || "info", title: opts.title, duration }]);
     return id;
-  }, [dismiss]);
+  }, []);
   const api = useMemo(() => ({
     push,
     dismiss,
     success: (m, o) => push(m, { ...o, tone: "ok" }),
-    error: (m, o) => push(m, { duration: 8000, ...o, tone: "error" }),
+    error: (m, o) => push(m, { ...o, tone: "error" }),
     warn: (m, o) => push(m, { ...o, tone: "warn" }),
     info: (m, o) => push(m, { ...o, tone: "info" }),
   }), [push, dismiss]);
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div className="toast-region" aria-live="polite" aria-atomic="false" data-testid="toast-region">
-        {items.map((t) => {
-          const Icon = TOAST_ICON[t.tone] || Info;
-          return (
-            <div key={t.id} className={cx("toast", `tone-${t.tone}`)} role={t.tone === "error" ? "alert" : "status"} data-testid="toast">
-              <Icon size={18} aria-hidden="true" />
-              <div className="toast-msg">{t.title && <strong>{t.title}</strong>}{t.message}</div>
-              <button type="button" className="toast-x" aria-label={trUi("commonDismissNotification")} onClick={() => dismiss(t.id)}><X size={14} /></button>
-            </div>
-          );
-        })}
+      <div className="toast-region" data-testid="toast-region" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
+        onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
+        {items.map((it) => <ToastItem key={it.id} item={it} paused={paused} dismiss={dismiss} label={trUi("commonDismissNotification")} />)}
       </div>
     </ToastContext.Provider>
   );
@@ -706,7 +734,7 @@ export function Popover({ open, onClose, anchorRef, placement = "bottom-end", la
   }, [open, anchorRef, place, role]);
   if (!open) return null;
   return (
-    <div ref={ref} className={cx("popover", className)} style={pos} role={role} aria-label={label} tabIndex={-1} data-testid={testId}>{children}</div>
+    createPortal(<div ref={ref} className={cx("popover", className)} style={pos} role={role} aria-label={label} tabIndex={-1} data-testid={testId}>{children}</div>, document.body)
   );
 }
 
@@ -736,15 +764,23 @@ export function MenuItem({ icon: Icon, children, to, href, danger, disabled, onC
 export function MenuSeparator() { return <hr className="menu-sep" />; }
 export function MenuLabel({ children }) { return <div className="menu-label">{children}</div>; }
 
-/* ---- Combobox: accessible custom select (APG select-only combobox + optional filter) ---- */
+/* ---- Combobox: accessible custom select (APG select-only combobox + optional filter); popup is portalled + position:fixed ---- */
+function nodeText(n) {
+  if (n == null || typeof n === "boolean") return "";
+  if (typeof n === "string" || typeof n === "number") return String(n);
+  if (Array.isArray(n)) return n.map(nodeText).join("");
+  return nodeText(n.props?.children);
+}
 function normaliseOptions(options, children) {
-  if (options) return options.map((o) => (typeof o === "string" ? { value: o, label: o } : { value: o.value, label: o.label ?? String(o.value), disabled: o.disabled }));
+  if (options) return options.map((o) => (typeof o === "string" || typeof o === "number" ? { value: String(o), label: String(o) } : { value: o.value, label: o.label ?? String(o.value), disabled: o.disabled, group: o.group }));
   const out = [];
-  const walk = (nodes) => {
+  const walk = (nodes, group) => {
     (Array.isArray(nodes) ? nodes : [nodes]).forEach((c) => {
+      if (Array.isArray(c)) { walk(c, group); return; }
       if (!c || !c.props) return;
-      if (c.type === "option") out.push({ value: c.props.value ?? String(c.props.children), label: typeof c.props.children === "string" ? c.props.children : String(c.props.value), disabled: c.props.disabled });
-      else if (c.props.children) walk(c.props.children);
+      if (c.type === "option") { const label = nodeText(c.props.children); out.push({ value: c.props.value ?? label, label, disabled: c.props.disabled, group }); }
+      else if (c.type === "optgroup") walk(c.props.children, c.props.label);
+      else if (c.props.children) walk(c.props.children, group);
     });
   };
   walk(children);
@@ -752,50 +788,81 @@ function normaliseOptions(options, children) {
 }
 
 /**
- * Same props as <Select> (options, children <option>, placeholder, value, onChange(e) with e.target.value/name, disabled, id, name,
- * aria-*, data-testid on the trigger) plus: size "sm"|"md", clearable, searchable (default: auto when > 8 options), emptyText.
+ * Same props as the old native <Select> (options, children <option>/<optgroup>, placeholder, value, onChange(e) with e.target.value/name/id,
+ * disabled, id, name, aria-*, data-testid on the trigger) plus: size "sm"|"md", clearable, searchable (default: auto when > 10 options), emptyText.
  */
-export function Combobox({ options, children, placeholder, value, onChange, disabled, id, name, size = "md", clearable = false, searchable, emptyText, className, "data-testid": testId, ...aria }) {
+export function Combobox({ options, children, placeholder, value, onChange, disabled, id, name, size, clearable = false, searchable, emptyText, className, style, required, "data-testid": testId, multiple, ...aria }) {
   const { t } = useLang();
   const uid = useId();
   const all = useMemo(() => {
     const base = normaliseOptions(options, children);
-    return placeholder !== undefined && !base.some((o) => o.value === "") ? [{ value: "", label: placeholder, placeholder: true }, ...base] : base;
+    return placeholder !== undefined && !base.some((o) => String(o.value) === "") ? [{ value: "", label: placeholder, placeholder: true }, ...base] : base;
   }, [options, children, placeholder]);
-  const canSearch = searchable ?? all.length > 8;
+  const canSearch = searchable ?? all.length > 10;
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
-  const [up, setUp] = useState(false);
+  const [pos, setPos] = useState(null);
   const root = useRef(null);
   const trigger = useRef(null);
   const search = useRef(null);
   const listRef = useRef(null);
+  const popRef = useRef(null);
   const typed = useRef({ s: "", t: 0 });
   const shown = useMemo(() => (q ? all.filter((o) => String(o.label).toLowerCase().includes(q.toLowerCase())) : all), [all, q]);
   const cur = all.find((o) => String(o.value) === String(value ?? ""));
   const showPlaceholder = !cur || cur.placeholder;
-  const emit = (v) => onChange?.({ target: { value: v, name, id }, currentTarget: { value: v, name, id }, type: "change" });
+  const text = showPlaceholder ? (placeholder ?? t("commonSelect")) : cur.label;
+  const emit = (v) => { const val = String(v); onChange?.({ target: { value: val, name, id }, currentTarget: { value: val, name, id }, type: "change" }); };
+
+  const place = useCallback(() => {
+    const r = trigger.current?.getBoundingClientRect();
+    if (!r) return;
+    const vw = document.documentElement.clientWidth;
+    const vh = window.innerHeight;
+    if (vw < 640) { setPos({ sheet: true }); return; }
+    const width = Math.min(Math.max(r.width, 200), vw - 16);
+    const left = Math.min(Math.max(8, r.left), vw - 8 - width);
+    const below = vh - r.bottom - 12;
+    const above = r.top - 12;
+    const want = Math.min(320, (canSearch ? 52 : 0) + all.length * 40 + 8);
+    const up = below < Math.min(want, 220) && above > below;
+    const room = up ? above : below;
+    setPos({ left, width, up, maxH: Math.min(320, Math.max(room, 96)), ...(up ? { bottom: vh - r.top + 6 } : { top: r.bottom + 6 }) });
+  }, [all.length, canSearch]);
 
   const doOpen = () => {
     if (disabled) return;
-    const r = trigger.current?.getBoundingClientRect();
-    if (r) setUp(window.innerHeight - r.bottom < 300 && r.top > window.innerHeight - r.bottom);
     setQ("");
-    const idx = Math.max(0, all.findIndex((o) => String(o.value) === String(value ?? "")));
-    setActive(idx);
+    const idx = all.findIndex((o) => String(o.value) === String(value ?? ""));
+    setActive(idx >= 0 ? idx : Math.max(0, all.findIndex((o) => !o.disabled)));
     setOpen(true);
   };
   const doClose = (refocus = true) => { setOpen(false); if (refocus) trigger.current?.focus(); };
   const choose = (o) => { if (!o || o.disabled) return; emit(o.value); doClose(); };
-  useEffect(() => { if (open && canSearch) search.current?.focus(); }, [open, canSearch]);
-  useEffect(() => { if (open) listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" }); }, [open, active]);
+  useLayoutEffect(() => {
+    if (!open) { setPos(null); return undefined; }
+    place();
+    const onMove = (e) => { if (e.target && popRef.current?.contains?.(e.target)) return; place(); };
+    window.addEventListener("scroll", onMove, true);
+    window.addEventListener("resize", place);
+    return () => { window.removeEventListener("scroll", onMove, true); window.removeEventListener("resize", place); };
+  }, [open, place]);
+  useEffect(() => { if (open && pos && canSearch) search.current?.focus({ preventScroll: true }); }, [open, !!pos, canSearch]);
+  useEffect(() => {
+    const list = listRef.current;
+    const el = open && list?.querySelector('[data-active="true"]');
+    if (!el) return;
+    if (el.offsetTop < list.scrollTop) list.scrollTop = el.offsetTop;
+    else if (el.offsetTop + el.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = el.offsetTop + el.offsetHeight - list.clientHeight;
+  }, [open, active, !!pos]);
   useEffect(() => {
     if (!open) return undefined;
-    const onDown = (e) => { if (!root.current?.contains(e.target)) setOpen(false); };
+    const onDown = (e) => { if (!root.current?.contains(e.target) && !popRef.current?.contains(e.target)) setOpen(false); };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
+  const onBlur = (e) => { if (open && !popRef.current?.contains(e.relatedTarget) && e.relatedTarget !== trigger.current) setOpen(false); };
 
   const move = (d) => {
     if (!shown.length) return;
@@ -803,41 +870,45 @@ export function Combobox({ options, children, placeholder, value, onChange, disa
     for (let k = 0; k < shown.length; k += 1) { i = (i + d + shown.length) % shown.length; if (!shown[i].disabled) break; }
     setActive(i);
   };
+  const typeahead = (key) => {
+    const now = Date.now();
+    typed.current = { s: now - typed.current.t > 600 ? key : typed.current.s + key, t: now };
+    return typed.current.s.toLowerCase();
+  };
   const onKey = (e) => {
     if (!open) {
       if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); doOpen(); }
-      else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !canSearch) {
-        const now = Date.now();
-        typed.current = { s: now - typed.current.t > 600 ? e.key : typed.current.s + e.key, t: now };
-        const hit = all.find((o) => !o.disabled && String(o.label).toLowerCase().startsWith(typed.current.s.toLowerCase()));
+      else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const s = typeahead(e.key);
+        const hit = all.find((o) => !o.disabled && String(o.label).toLowerCase().startsWith(s));
         if (hit) emit(hit.value);
       }
       return;
     }
     if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
-    else if (e.key === "Home") { e.preventDefault(); setActive(0); }
-    else if (e.key === "End") { e.preventDefault(); setActive(Math.max(0, shown.length - 1)); }
+    else if (e.key === "Home" && !canSearch) { e.preventDefault(); setActive(Math.max(0, shown.findIndex((o) => !o.disabled))); }
+    else if (e.key === "End" && !canSearch) { e.preventDefault(); let i = shown.length - 1; while (i > 0 && shown[i].disabled) i -= 1; setActive(Math.max(0, i)); }
     else if (e.key === "Enter") { e.preventDefault(); choose(shown[active]); }
     else if (e.key === " " && !canSearch) { e.preventDefault(); choose(shown[active]); }
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); doClose(); }
-    else if (e.key === "Tab") { setOpen(false); }
-    else if (e.key.length === 1 && !canSearch && !e.ctrlKey && !e.metaKey) {
-      const now = Date.now();
-      typed.current = { s: now - typed.current.t > 600 ? e.key : typed.current.s + e.key, t: now };
-      const i = shown.findIndex((o) => !o.disabled && String(o.label).toLowerCase().startsWith(typed.current.s.toLowerCase()));
+    else if (e.key === "Tab") { doClose(); }
+    else if (e.key.length === 1 && !canSearch && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const s = typeahead(e.key);
+      const i = shown.findIndex((o) => !o.disabled && String(o.label).toLowerCase().startsWith(s));
       if (i >= 0) setActive(i);
     }
   };
   const listId = `${uid}-list`;
   const optId = (i) => `${uid}-opt-${i}`;
   const comboProps = { role: "combobox", "aria-expanded": open, "aria-controls": open ? listId : undefined, "aria-activedescendant": open && shown[active] ? optId(active) : undefined };
+  const popStyle = pos && !pos.sheet ? { left: pos.left, width: pos.width, maxHeight: pos.maxH, ...(pos.up ? { bottom: pos.bottom } : { top: pos.top }) } : undefined;
   return (
-    <div className={cx("cbx", size === "sm" && "sm", className)} data-open={open} ref={root}>
-      <button ref={trigger} type="button" id={id} className="cbx-trigger" disabled={disabled} aria-haspopup="listbox" data-testid={testId}
+    <div className={cx("cbx", size === "sm" && "sm", clearable && "clearable", className)} data-open={open} ref={root} style={style}>
+      <button ref={trigger} type="button" id={id} className="cbx-trigger" disabled={disabled} aria-haspopup="listbox" aria-required={required ? "true" : undefined} data-testid={testId}
         {...(canSearch ? { "aria-expanded": open } : comboProps)} {...aria}
-        onClick={() => (open ? doClose() : doOpen())} onKeyDown={onKey}>
-        <span className={cx("cbx-value", showPlaceholder && "placeholder")}>{showPlaceholder ? (placeholder ?? t("commonSelect")) : cur.label}</span>
+        onClick={() => (open ? doClose() : doOpen())} onKeyDown={onKey} onBlur={onBlur}>
+        <span className={cx("cbx-value", showPlaceholder && "placeholder")} title={String(text)}>{text}</span>
         <span className="cbx-icons">
           {clearable && !showPlaceholder && !disabled && (
             <span role="button" tabIndex={-1} className="cbx-clear" aria-label={t("commonClearSelection")} onClick={(e) => { e.stopPropagation(); emit(""); }}><X size={14} aria-hidden="true" /></span>
@@ -846,24 +917,34 @@ export function Combobox({ options, children, placeholder, value, onChange, disa
         </span>
       </button>
       {name && <input type="hidden" name={name} value={value ?? ""} />}
-      {open && (
-        <div className={cx("cbx-pop", up && "up")}>
-          {canSearch && (
-            <div className="cbx-search">
-              <input ref={search} type="text" value={q} placeholder={t("commonSearchDots")} aria-label={t("commonFilterOptions")} autoComplete="off" onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey} {...comboProps} />
-            </div>
-          )}
-          <ul ref={listRef} id={listId} role="listbox" className="cbx-list" aria-label={aria["aria-label"]}>
-            {shown.map((o, i) => (
-              <li key={`${o.value}-${i}`} id={optId(i)} role="option" className="cbx-opt" aria-selected={String(o.value) === String(value ?? "")} aria-disabled={o.disabled || undefined}
-                data-active={i === active} onMouseMove={() => i !== active && setActive(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(o)}>
-                <span className="lbl">{o.label}</span>
-                {String(o.value) === String(value ?? "") && <Check size={16} aria-hidden="true" />}
-              </li>
-            ))}
-            {!shown.length && <li className="cbx-empty" role="presentation">{emptyText ?? t("noResults")}</li>}
-          </ul>
-        </div>
+      {required && !disabled && <input className="cbx-req" tabIndex={-1} aria-hidden="true" required value={value ?? ""} onChange={() => {}} onFocus={() => trigger.current?.focus()} />}
+      {open && pos && createPortal(
+        <>
+          {pos.sheet && <div className="cbx-scrim" aria-hidden="true" />}
+          <div ref={popRef} className={cx("cbx-pop", pos.up && "up", pos.sheet && "sheet")} style={popStyle} data-testid={testId ? `${testId}-popup` : undefined}
+            onMouseDown={(e) => { if (e.target.tagName !== "INPUT") e.preventDefault(); }}>
+            {canSearch && (
+              <div className="cbx-search">
+                <input ref={search} type="text" value={q} placeholder={t("commonSearchDots")} aria-label={t("commonFilterOptions")} autoComplete="off" onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey} onBlur={onBlur} {...comboProps} />
+              </div>
+            )}
+            <ul ref={listRef} id={listId} role="listbox" className="cbx-list" aria-label={aria["aria-label"]}>
+              {shown.flatMap((o, i) => {
+                const sel = String(o.value) === String(value ?? "");
+                const row = (
+                  <li key={`${o.value}-${i}`} id={optId(i)} role="option" className="cbx-opt" aria-selected={sel} aria-disabled={o.disabled || undefined} title={String(o.label)}
+                    data-active={i === active} onMouseMove={() => i !== active && !o.disabled && setActive(i)} onClick={() => choose(o)}>
+                    <span className="lbl">{o.label}</span>
+                    {sel && <Check size={16} aria-hidden="true" />}
+                  </li>
+                );
+                return o.group && o.group !== shown[i - 1]?.group ? [<li key={`g-${o.group}-${i}`} role="presentation" className="cbx-group">{o.group}</li>, row] : [row];
+              })}
+              {!shown.length && <li className="cbx-empty" role="presentation">{emptyText ?? t("noResults")}</li>}
+            </ul>
+          </div>
+        </>,
+        document.body
       )}
     </div>
   );

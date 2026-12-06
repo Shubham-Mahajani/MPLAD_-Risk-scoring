@@ -4,6 +4,7 @@ import { Database, Gauge, Gavel, ListChecks, LockKeyhole, ShieldCheck, Upload } 
 import { SyntheticBanner } from "./Layout";
 import { useLang } from "./lang";
 import { BrandMark, SkylineFooter } from "../shared/ui";
+import { LangToggle } from "./TopbarWidgets";
 
 const FEATURE_ITEMS = [
   { icon: Database, titleKey: "gateTile1Title", textKey: "gateTile1Body" },
@@ -21,7 +22,7 @@ const STEP_ITEMS = [
 function GateBar() {
   const { t } = useLang();
   return (
-    <div className="landing-nav">
+    <header className="landing-nav">
       <div className="landing-brand">
         <BrandMark size={40} />
         <div>
@@ -29,7 +30,8 @@ function GateBar() {
           <div className="brand-sub" style={{ color: "var(--muted)" }}>{t("brandSub")}</div>
         </div>
       </div>
-    </div>
+      <LangToggle />
+    </header>
   );
 }
 
@@ -37,8 +39,9 @@ export function SignedOutHome() {
   const { t } = useLang();
   return (
     <div className="landing" data-testid="signed-out-home">
+      <a href="#main-content" className="skip-link">{t("skip")}</a>
       <SyntheticBanner />
-      <div className="landing-nav">
+      <header className="landing-nav">
         <div className="landing-brand">
           <BrandMark size={40} />
           <div>
@@ -46,8 +49,12 @@ export function SignedOutHome() {
             <div className="brand-sub" style={{ color: "var(--muted)" }}>{t("brandSub")}</div>
           </div>
         </div>
-        <Link to="/sign-in" className="btn btn-ghost" data-testid="landing-nav-sign-in">{t("gateSignIn")}</Link>
-      </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <LangToggle />
+          <Link to="/sign-in" className="btn btn-ghost" data-testid="landing-nav-sign-in">{t("gateSignIn")}</Link>
+        </div>
+      </header>
+      <main id="main-content" tabIndex={-1}>
       <div className="landing-body">
         <div className="landing-copy">
           <p className="kicker">{t("gateKicker")}</p>
@@ -111,11 +118,12 @@ export function SignedOutHome() {
           </p>
         </div>
       </section>
+      </main>
 
       <SkylineFooter />
-      <div className="footer-base">
+      <footer className="footer-base">
         <strong>{t("appTitle")}</strong> &middot; {t("footerNote")} &copy; {new Date().getFullYear()}
-      </div>
+      </footer>
     </div>
   );
 }
@@ -124,16 +132,17 @@ export function AwaitingAccess({ me }) {
   const { t } = useLang();
   return (
     <div className="landing">
+      <a href="#main-content" className="skip-link">{t("skip")}</a>
       <SyntheticBanner />
       <GateBar />
-      <div className="gate-wrap">
+      <main className="gate-wrap" id="main-content" tabIndex={-1}>
         <div className="center-card" data-testid="awaiting-access-screen">
           <p className="kicker">{t("gateAwaitingKicker")}</p>
           <h1>{t("gateAwaitingTitle")}</h1>
           <p className="muted">{t("gateAwaitingBody", { email: me?.email || "" })}</p>
           <SignOutButton><button className="btn btn-ghost" data-testid="awaiting-sign-out-btn">{t("signOut")}</button></SignOutButton>
         </div>
-      </div>
+      </main>
       <SkylineFooter />
     </div>
   );
@@ -143,16 +152,17 @@ export function AccountProblem({ error }) {
   const { t } = useLang();
   return (
     <div className="landing">
+      <a href="#main-content" className="skip-link">{t("skip")}</a>
       <SyntheticBanner />
       <GateBar />
-      <div className="gate-wrap">
+      <main className="gate-wrap" id="main-content" tabIndex={-1}>
         <div className="center-card" data-testid="account-problem-screen">
           <p className="kicker">{t("gateProblemKicker")}</p>
           <h1>{error?.code === "FORBIDDEN" ? t("gateProblemForbidden") : t("gateProblemGeneric")}</h1>
           <p className="muted">{error?.message}</p>
           <SignOutButton><button className="btn btn-ghost" data-testid="problem-sign-out-btn">{t("signOut")}</button></SignOutButton>
         </div>
-      </div>
+      </main>
       <SkylineFooter />
     </div>
   );

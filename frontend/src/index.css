@@ -542,3 +542,12 @@ td.diff-new { color: var(--ok); }
 .top-progress > span { display: block; height: 100%; width: 35%; background: var(--accent, #9b3d2a); animation: top-progress-slide 1s ease-in-out infinite; }
 @keyframes top-progress-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 .route-loading { padding: var(--space-8, 48px) 0; display: flex; justify-content: center; }
+
+/* perf round 4: smooth scroll (reduced-motion already neutralised above), layout-shift guards, off-screen rendering skips */
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+/* Footer is always below the fold: skip its layout/paint until near the viewport and reserve its height (no CLS). */
+.app-footer { content-visibility: auto; contain-intrinsic-size: auto 290px; }
+/* While a route chunk or page skeleton is loading, hold the viewport height so the footer cannot jump into / out of view. */
+.route-loading { min-height: calc(100dvh - var(--stack-h, 120px) - 80px); align-items: flex-start; }
+.main:has([aria-busy="true"]) { min-height: calc(100dvh - var(--stack-h, 120px)); }

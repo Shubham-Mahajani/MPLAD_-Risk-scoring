@@ -262,6 +262,17 @@ export const AUDIT_ACTION_LABELS = {
   SCORING_CONFIG_CREATED: "Scoring configuration created",
   BENCHMARK_CREATED: "Benchmark created",
   PRICE_INDEX_CREATED: "Price index created",
+  INVESTIGATION_CREATED: "Investigation created",
+  INVESTIGATION_ASSIGNED: "Investigation assigned",
+  INVESTIGATION_STATUS_CHANGED: "Investigation status changed",
+  INVESTIGATION_NOTE_ADDED: "Investigation note added",
+  INVESTIGATION_OUTCOME_RECORDED: "Investigation outcome recorded",
+  EVIDENCE_UPLOADED: "Evidence uploaded",
+  EVIDENCE_DOWNLOADED: "Evidence downloaded",
+  EVIDENCE_HASH_VERIFIED: "Evidence hash checked",
+  AI_BRIEF_GENERATED: "AI draft brief generated",
+  REPORT_EXPORTED: "Report exported",
+  AUDIT_CHAIN_VERIFIED: "Audit chain verified",
 };
 export const AUDIT_ACTION_LABELS_HI = {
   USER_FIRST_SIGN_IN: "उपयोगकर्ता प्रथम साइन-इन",
