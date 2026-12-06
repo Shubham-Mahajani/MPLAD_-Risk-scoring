@@ -6,17 +6,65 @@ from app.features.project_management.models import ImplementingAgency, Jurisdict
 from app.shared.enums import JurisdictionType
 
 SYNTHETIC_STATES = {
-    ("Synthetic State Aranya", "SYN-AR"): [("Kestrel District", "SYN-AR-KES"), ("Marigold District", "SYN-AR-MAR")],
-    ("Synthetic State Varuna", "SYN-VA"): [("Northbrook District", "SYN-VA-NOR"), ("Saltmere District", "SYN-VA-SAL")],
+    ("Maharashtra", "SYN-AR"): [("Panchgangapur District", "SYN-AR-KES"), ("Godavarwadi District", "SYN-AR-MAR")],
+    ("Karnataka", "SYN-VA"): [("Malnadpur District", "SYN-VA-NOR"), ("Tungabhadrapura District", "SYN-VA-SAL")],
 }
 SYNTHETIC_AGENCIES = [
-    ("SYN-IA-001", "Kestrel Rural Works Division (Synthetic)", "Kestrel District"),
-    ("SYN-IA-002", "Kestrel Municipal Engineering Cell (Synthetic)", "Kestrel District"),
-    ("SYN-IA-003", "Marigold Public Works Unit (Synthetic)", "Marigold District"),
-    ("SYN-IA-004", "Northbrook Block Development Office (Synthetic)", "Northbrook District"),
-    ("SYN-IA-005", "Saltmere Water Works Board (Synthetic)", "Saltmere District"),
+    ("SYN-IA-001", "Panchgangapur Zilla Parishad Public Works Division (Synthetic)", "Panchgangapur District"),
+    ("SYN-IA-002", "Panchgangapur Municipal Corporation Engineering Cell (Synthetic)", "Panchgangapur District"),
+    ("SYN-IA-003", "Godavarwadi Zilla Parishad Rural Water Supply Division (Synthetic)", "Godavarwadi District"),
+    ("SYN-IA-004", "Malnadpur Zilla Panchayat Engineering Division (Synthetic)", "Malnadpur District"),
+    ("SYN-IA-005", "Tungabhadrapura Rural Drinking Water Board Division (Synthetic)", "Tungabhadrapura District"),
 ]
-SYNTHETIC_CONSTITUENCY = ("Kestrel Synthetic Constituency", "Kestrel District")
+SYNTHETIC_CONSTITUENCY = ("Panchgangapur Lok Sabha Constituency (Synthetic)", "Panchgangapur District")
+
+# Legacy (Western-sounding) names used before the India-centric rename. Stable codes stay the keys.
+LEGACY_STATE_NAMES = {"SYN-AR": "Synthetic State Aranya", "SYN-VA": "Synthetic State Varuna"}
+LEGACY_DISTRICT_NAMES = {"SYN-AR-KES": "Kestrel District", "SYN-AR-MAR": "Marigold District",
+                         "SYN-VA-NOR": "Northbrook District", "SYN-VA-SAL": "Saltmere District"}
+LEGACY_AGENCY_NAMES = {"SYN-IA-001": "Kestrel Rural Works Division (Synthetic)",
+                       "SYN-IA-002": "Kestrel Municipal Engineering Cell (Synthetic)",
+                       "SYN-IA-003": "Marigold Public Works Unit (Synthetic)",
+                       "SYN-IA-004": "Northbrook Block Development Office (Synthetic)",
+                       "SYN-IA-005": "Saltmere Water Works Board (Synthetic)"}
+LEGACY_CONSTITUENCY_NAME = "Kestrel Synthetic Constituency"
+
+
+def rename_legacy_synthetic(db: Session) -> list[str]:
+    """Idempotently rename rows seeded under the old names to the current names, matching by stable code.
+
+    Only synthetic rows still carrying the exact legacy name are touched; never creates or deletes rows.
+    """
+    renamed: list[str] = []
+    for (state_name, state_code), dlist in SYNTHETIC_STATES.items():
+        row = db.scalar(select(Jurisdiction).where(
+            Jurisdiction.jurisdiction_type == JurisdictionType.STATE, Jurisdiction.state_code == state_code,
+            Jurisdiction.is_synthetic.is_(True)))
+        if row is not None and row.name == LEGACY_STATE_NAMES[state_code]:
+            row.name = state_name
+            renamed.append(state_name)
+        for name, code in dlist:
+            row = db.scalar(select(Jurisdiction).where(
+                Jurisdiction.jurisdiction_type == JurisdictionType.DISTRICT, Jurisdiction.district_code == code,
+                Jurisdiction.is_synthetic.is_(True)))
+            if row is not None and row.name == LEGACY_DISTRICT_NAMES[code]:
+                row.name = name
+                renamed.append(name)
+    c_name, _ = SYNTHETIC_CONSTITUENCY
+    row = db.scalar(select(Jurisdiction).where(
+        Jurisdiction.jurisdiction_type == JurisdictionType.CONSTITUENCY,
+        Jurisdiction.name == LEGACY_CONSTITUENCY_NAME, Jurisdiction.is_synthetic.is_(True)))
+    if row is not None:
+        row.name = c_name
+        renamed.append(c_name)
+    for source_id, name, _district in SYNTHETIC_AGENCIES:
+        row = db.scalar(select(ImplementingAgency).where(ImplementingAgency.source_agency_id == source_id,
+                                                         ImplementingAgency.is_synthetic.is_(True)))
+        if row is not None and row.name == LEGACY_AGENCY_NAMES[source_id]:
+            row.name = name
+            renamed.append(name)
+    db.flush()
+    return renamed
 
 
 def _get_or_create(db: Session, created: list, **kwargs) -> Jurisdiction:
@@ -32,6 +80,7 @@ def _get_or_create(db: Session, created: list, **kwargs) -> Jurisdiction:
 
 
 def seed_reference_data(db: Session) -> list[str]:
+    rename_legacy_synthetic(db)
     created: list[str] = []
     districts = {}
     for (state_name, state_code), dlist in SYNTHETIC_STATES.items():

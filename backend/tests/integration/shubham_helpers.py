@@ -64,7 +64,7 @@ def make_user(key, role, jurisdictions=(), agency_src=None, active=True):
         return {"headers": {"x-test-user": u.auth_provider_user_id}, "id": u.id}
 
 
-def make_project(district="Kestrel District", agency_src=None, assigned_by=None, status=ProjectStatus.IN_PROGRESS):
+def make_project(district="Panchgangapur District", agency_src=None, assigned_by=None, status=ProjectStatus.IN_PROGRESS):
     with SessionLocal() as db:
         did = db.scalar(select(Jurisdiction.id).where(Jurisdiction.name == district))
         pid = f"prj_sb_{uuid.uuid4().hex[:10]}"
@@ -88,18 +88,18 @@ def make_project(district="Kestrel District", agency_src=None, assigned_by=None,
 @pytest.fixture(scope="module")
 def world(client):
     w = {
-        "auth_k": make_user("auth_k", Role.DISTRICT_AUTHORITY, ["Kestrel District"]),
-        "aud_k": make_user("aud_k", Role.DISTRICT_AUDITOR, ["Kestrel District"]),
-        "aud_k2": make_user("aud_k2", Role.DISTRICT_AUDITOR, ["Kestrel District"]),
-        "aud_n": make_user("aud_n", Role.DISTRICT_AUDITOR, ["Northbrook District"]),
-        "aud_off": make_user("aud_off", Role.DISTRICT_AUDITOR, ["Kestrel District"], active=False),
+        "auth_k": make_user("auth_k", Role.DISTRICT_AUTHORITY, ["Panchgangapur District"]),
+        "aud_k": make_user("aud_k", Role.DISTRICT_AUDITOR, ["Panchgangapur District"]),
+        "aud_k2": make_user("aud_k2", Role.DISTRICT_AUDITOR, ["Panchgangapur District"]),
+        "aud_n": make_user("aud_n", Role.DISTRICT_AUDITOR, ["Malnadpur District"]),
+        "aud_off": make_user("aud_off", Role.DISTRICT_AUDITOR, ["Panchgangapur District"], active=False),
         "ia_1": make_user("ia_1", Role.IMPLEMENTING_AGENCY, agency_src="SYN-IA-001"),
         "ia_2": make_user("ia_2", Role.IMPLEMENTING_AGENCY, agency_src="SYN-IA-002"),
-        "mp": make_user("mp", Role.MP_OFFICE, ["Kestrel Synthetic Constituency"]),
+        "mp": make_user("mp", Role.MP_OFFICE, ["Panchgangapur Lok Sabha Constituency (Synthetic)"]),
         "admin": make_user("admin", Role.PLATFORM_ADMIN),
     }
-    w["proj_k"] = make_project("Kestrel District", "SYN-IA-001", w["auth_k"]["id"])
-    w["proj_n"] = make_project("Northbrook District", "SYN-IA-004", w["auth_k"]["id"])
+    w["proj_k"] = make_project("Panchgangapur District", "SYN-IA-001", w["auth_k"]["id"])
+    w["proj_n"] = make_project("Malnadpur District", "SYN-IA-004", w["auth_k"]["id"])
     return w
 
 

@@ -7,17 +7,17 @@ K, OTHER = "jur_k", "jur_o"
 
 
 def ctx(**over):
-    base = dict(districts={("state a", "kestrel"): K, ("state a", "other"): OTHER}, allowed_district_ids={K},
+    base = dict(districts={("state a", "panchgangapur"): K, ("state a", "other"): OTHER}, allowed_district_ids={K},
                 existing_projects={"OLD-1": K, "FAR-1": OTHER}, existing_payment_ids={"PAY-OLD"},
                 existing_progress_ids=set(), existing_document_ids=set(),
-                existing_contractors={"C-1": "Alder"}, agencies={"IA-1": "ia_1"})
+                existing_contractors={"C-1": "Sahyadri"}, agencies={"IA-1": "ia_1"})
     base.update(over)
     return Context(**base)
 
 
 def project(n, **over):
     v = {"project_id": f"P-{n}", "title": "Hall", "description": "d", "category": "c", "state": "State A",
-         "district": "Kestrel", "sanctioned_amount": "1,00,000", "quantity": 10, "unit_of_measure": "sqm",
+         "district": "Panchgangapur", "sanctioned_amount": "1,00,000", "quantity": 10, "unit_of_measure": "sqm",
          "project_status": "In Progress", "start_date": "2025-01-01", "expected_end_date": "2025-06-01"}
     v.update(over)
     return Row(n + 1, v)
@@ -104,7 +104,7 @@ def test_rows_referencing_rejected_project_are_rejected():
 
 
 def test_contractor_conflict_and_reuse():
-    rows = [Row(2, {"contractor_id": "C-1", "contractor_name": "Alder"}),
+    rows = [Row(2, {"contractor_id": "C-1", "contractor_name": "Sahyadri"}),
             Row(3, {"contractor_id": "C-1x", "contractor_name": "New"})]
     r = validate({"projects": sheet("projects", [project(1)]), "contractors": sheet("contractors", rows)}, ctx(), [])
     assert [c["source_contractor_id"] for c in r.accepted["contractors"]] == ["C-1x"]

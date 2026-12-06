@@ -64,9 +64,9 @@ def workbook() -> bytes:
     ws.title = "Projects"
     ws.append(["project_id", "title", "description", "category", "state", "district", "sanctioned_amount",
                "quantity", "unit_of_measure", "project_status", "implementing_agency_id"])
-    ws.append([f"T-{RUN}-1", "Hall K", "d", "c", "Synthetic State Aranya", "Kestrel District", 1000, 5, "sqm",
+    ws.append([f"T-{RUN}-1", "Hall K", "d", "c", "Maharashtra", "Panchgangapur District", 1000, 5, "sqm",
                "SANCTIONED", "SYN-IA-001"])
-    ws.append([f"T-{RUN}-2", "Hall K2", "d", "c", "Synthetic State Aranya", "Kestrel District", 2000, 5, "sqm",
+    ws.append([f"T-{RUN}-2", "Hall K2", "d", "c", "Maharashtra", "Panchgangapur District", 2000, 5, "sqm",
                "SANCTIONED", "SYN-IA-002"])
     pays = wb.create_sheet("Payments")
     pays.append(["payment_id", "project_id", "amount", "payment_date"])
@@ -79,15 +79,15 @@ def workbook() -> bytes:
 @pytest.fixture(scope="module")
 def world(client):
     w = {
-        "auth_k": make_user("auth_k", Role.DISTRICT_AUTHORITY, ["Kestrel District"]),
-        "aud_k": make_user("aud_k", Role.DISTRICT_AUDITOR, ["Kestrel District"]),
-        "aud_n": make_user("aud_n", Role.DISTRICT_AUDITOR, ["Northbrook District"]),
+        "auth_k": make_user("auth_k", Role.DISTRICT_AUTHORITY, ["Panchgangapur District"]),
+        "aud_k": make_user("aud_k", Role.DISTRICT_AUDITOR, ["Panchgangapur District"]),
+        "aud_n": make_user("aud_n", Role.DISTRICT_AUDITOR, ["Malnadpur District"]),
         "ia_1": make_user("ia_1", Role.IMPLEMENTING_AGENCY, agency_src="SYN-IA-001"),
         "ia_2": make_user("ia_2", Role.IMPLEMENTING_AGENCY, agency_src="SYN-IA-002"),
-        "mp": make_user("mp", Role.MP_OFFICE, ["Kestrel Synthetic Constituency"]),
+        "mp": make_user("mp", Role.MP_OFFICE, ["Panchgangapur Lok Sabha Constituency (Synthetic)"]),
         "admin": make_user("admin", Role.PLATFORM_ADMIN),
         "pending": make_user("pending", None),
-        "disabled": make_user("disabled", Role.DISTRICT_AUDITOR, ["Kestrel District"], active=False),
+        "disabled": make_user("disabled", Role.DISTRICT_AUDITOR, ["Panchgangapur District"], active=False),
     }
     r = client.post("/api/v1/ingestion/preview", headers=w["auth_k"],
                     files={"file": ("t.xlsx", workbook(), "application/octet-stream")})
@@ -189,7 +189,7 @@ def test_admin_access_management_and_last_admin_guard(client, world):
     assert r.status_code == 409
     assert client.get("/api/v1/admin/users", headers=world["aud_k"]).status_code == 403
     with SessionLocal() as db:
-        kid = db.scalar(select(Jurisdiction.id).where(Jurisdiction.name == "Kestrel District"))
+        kid = db.scalar(select(Jurisdiction.id).where(Jurisdiction.name == "Panchgangapur District"))
     r = client.patch(f"/api/v1/admin/users/{pending_id}", headers=world["admin"],
                      json={"role": "DISTRICT_AUDITOR", "jurisdiction_ids": [kid]})
     assert r.status_code == 200
@@ -213,8 +213,8 @@ def corrected_workbook() -> bytes:
     ws.title = "Projects"
     ws.append(["project_id", "title", "description", "category", "state", "district", "sanctioned_amount",
                "quantity", "unit_of_measure", "project_status"])
-    ws.append([f"T-{RUN}-1", "Hall K", "d", "c", "Synthetic State Aranya", "Kestrel District", 1500, 5, "sqm", "SANCTIONED"])
-    ws.append([f"T-{RUN}-3", "Hall K3", "d", "c", "Synthetic State Aranya", "Kestrel District", 900, 5, "sqm", "SANCTIONED"])
+    ws.append([f"T-{RUN}-1", "Hall K", "d", "c", "Maharashtra", "Panchgangapur District", 1500, 5, "sqm", "SANCTIONED"])
+    ws.append([f"T-{RUN}-3", "Hall K3", "d", "c", "Maharashtra", "Panchgangapur District", 900, 5, "sqm", "SANCTIONED"])
     pays = wb.create_sheet("Payments")
     pays.append(["payment_id", "project_id", "amount", "payment_date"])
     pays.append([f"TP-{RUN}-1", f"T-{RUN}-1", 450, "2025-02-01"])
@@ -225,7 +225,7 @@ def corrected_workbook() -> bytes:
 
 def test_import_diff_updates_and_withdrawals(client, world):
     h = world["auth_k"]
-    other = make_user("auth_k2", Role.DISTRICT_AUTHORITY, ["Kestrel District"])
+    other = make_user("auth_k2", Role.DISTRICT_AUTHORITY, ["Panchgangapur District"])
     first = client.post("/api/v1/ingestion/preview", headers=h, files={"file": ("c.xlsx", corrected_workbook(), "x")}).json()["data"]
     stale = client.post("/api/v1/ingestion/preview", headers=other, files={"file": ("c.xlsx", corrected_workbook(), "x")}).json()["data"]
     d = first["summary"]["diff"]

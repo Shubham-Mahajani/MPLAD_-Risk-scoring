@@ -96,7 +96,7 @@ def test_everything_is_labelled_synthetic(loaded):
 def test_peer_iqr_fires_without_benchmark(evaluated):
     pdict, results, _ = evaluated
     peers = [p for p in pdict.values() if p["category"] == "Education" and p["unit_of_measure"] == "sqm"
-             and p["district_id"] == "jur:Kestrel District"]
+             and p["district_id"] == "jur:Panchgangapur District"]
     assert len(peers) >= 7
     fired = [(pid, _detector(results[pid], "COST_OUTLIER")) for pid in (p["id"] for p in peers)]
     assert all(d.calculation_metadata["method"] == "PEER_IQR" for _, d in fired)

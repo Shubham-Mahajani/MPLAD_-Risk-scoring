@@ -25,12 +25,12 @@ from app.shared.enums import Role  # noqa: E402
 SK = os.environ["CLERK_SECRET_KEY"]
 TEST_USERS = [
     ("admin+clerk_test@example.com", Role.PLATFORM_ADMIN, [], None),
-    ("auditor.kestrel+clerk_test@example.com", Role.DISTRICT_AUDITOR, ["Kestrel District"], None),
-    ("authority.kestrel+clerk_test@example.com", Role.DISTRICT_AUTHORITY, ["Synthetic State Aranya"], None),
-    ("auditor.northbrook+clerk_test@example.com", Role.DISTRICT_AUDITOR, ["Northbrook District"], None),
-    ("ia.kestrel1+clerk_test@example.com", Role.IMPLEMENTING_AGENCY, [], "SYN-IA-001"),
-    ("ia.kestrel2+clerk_test@example.com", Role.IMPLEMENTING_AGENCY, [], "SYN-IA-002"),
-    ("mp.kestrel+clerk_test@example.com", Role.MP_OFFICE, ["Kestrel Synthetic Constituency"], None),
+    ("auditor.panchganga+clerk_test@example.com", Role.DISTRICT_AUDITOR, ["Panchgangapur District"], None),
+    ("authority.panchganga+clerk_test@example.com", Role.DISTRICT_AUTHORITY, ["Maharashtra"], None),
+    ("auditor.malnad+clerk_test@example.com", Role.DISTRICT_AUDITOR, ["Malnadpur District"], None),
+    ("ia.panchganga1+clerk_test@example.com", Role.IMPLEMENTING_AGENCY, [], "SYN-IA-001"),
+    ("ia.panchganga2+clerk_test@example.com", Role.IMPLEMENTING_AGENCY, [], "SYN-IA-002"),
+    ("mp.panchganga+clerk_test@example.com", Role.MP_OFFICE, ["Panchgangapur Lok Sabha Constituency (Synthetic)"], None),
     ("pending+clerk_test@example.com", None, [], None),
 ]
 

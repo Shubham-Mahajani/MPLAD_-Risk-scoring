@@ -41,7 +41,7 @@ def all_queue(u, **params):
         page += 1
 
 
-def preview(path, user="authority.kestrel"):
+def preview(path, user="authority.panchganga"):
     with open(path, "rb") as f:
         r = post(user, "/ingestion/preview", files={"file": (Path(path).name, f)})
     assert r.status_code == 201, r.text
@@ -50,9 +50,9 @@ def preview(path, user="authority.kestrel"):
 
 # ---- Risk run concurrency (advisory lock) ----
 def test_concurrent_runs_all_201():
-    # northbrook has no projects (422), so contend on the same Kestrel projects: 2x auditor + admin on one project
-    pid = get("auditor.kestrel", "/risk-queue", params={"page_size": 1}).json()["data"][0]["project_id"]
-    calls = [("auditor.kestrel", {}), ("auditor.kestrel", {}), ("admin", {"project_ids": [pid]})]
+    # malnad has no projects (422), so contend on the same Panchgangapur projects: 2x auditor + admin on one project
+    pid = get("auditor.panchganga", "/risk-queue", params={"page_size": 1}).json()["data"][0]["project_id"]
+    calls = [("auditor.panchganga", {}), ("auditor.panchganga", {}), ("admin", {"project_ids": [pid]})]
     with ThreadPoolExecutor(3) as ex:
         t0 = time.time()
         rs = list(ex.map(lambda c: post(c[0], "/risk-assessments", json=c[1]), calls))
@@ -60,21 +60,21 @@ def test_concurrent_runs_all_201():
     codes = [r.status_code for r in rs]
     print("parallel codes", codes, "elapsed", round(STATE["parallel_elapsed"], 1))
     assert codes == [201, 201, 201], [r.text[:300] for r in rs]
-    STATE["kestrel_assessed"] = rs[0].json()["data"]["assessed"]
+    STATE["panchganga_assessed"] = rs[0].json()["data"]["assessed"]
 
 
 def test_single_latest_per_project_after_concurrency():
-    items, total = all_queue("auditor.kestrel")
+    items, total = all_queue("auditor.panchganga")
     pids = [i["project_id"] for i in items]
     assert len(pids) == len(set(pids)), "duplicate is_latest assessments"
-    assert total == STATE["kestrel_assessed"]
+    assert total == STATE["panchganga_assessed"]
     STATE["queue"] = items
 
 
 # ---- Latency ----
 def test_run_latency():
     t0 = time.time()
-    r = post("auditor.kestrel", "/risk-assessments", json={})
+    r = post("auditor.panchganga", "/risk-assessments", json={})
     el = time.time() - t0
     print("run latency", round(el, 2))
     assert r.status_code == 201
@@ -83,7 +83,7 @@ def test_run_latency():
 
 def test_queue_latency():
     t0 = time.time()
-    r = get("auditor.kestrel", "/risk-queue", params={"page_size": 25})
+    r = get("auditor.panchganga", "/risk-queue", params={"page_size": 25})
     el = time.time() - t0
     print("queue latency", round(el, 2))
     assert r.status_code == 200
@@ -92,7 +92,7 @@ def test_queue_latency():
 
 # ---- Numeric types + weights ----
 def test_scores_are_numbers_or_null():
-    items, _ = all_queue("auditor.kestrel")
+    items, _ = all_queue("auditor.panchganga")
     for it in items:
         s = it["overall_risk_score"]
         assert s is None or isinstance(s, (int, float)), (type(s), s)
@@ -114,7 +114,7 @@ def test_scores_are_numbers_or_null():
 
 def test_detail_assessment_types():
     pid = STATE["queue"][0]["project_id"]
-    a = get("auditor.kestrel", f"/projects/{pid}").json()["data"]["latest_assessment"]
+    a = get("auditor.panchganga", f"/projects/{pid}").json()["data"]["latest_assessment"]
     assert isinstance(a["coverage_score"], (int, float))
     assert a["overall_risk_score"] is None or isinstance(a["overall_risk_score"], (int, float))
     assert a["scoring_config"]["weights"]
@@ -122,21 +122,21 @@ def test_detail_assessment_types():
 
 # ---- Scope regression ----
 def test_scope_filtering():
-    items, _ = all_queue("auditor.kestrel")
-    assert {i["project"]["district_name"] for i in items} == {"Kestrel District"}, {i["project"]["district_name"] for i in items}
-    nb, _ = all_queue("auditor.northbrook")
+    items, _ = all_queue("auditor.panchganga")
+    assert {i["project"]["district_name"] for i in items} == {"Panchgangapur District"}, {i["project"]["district_name"] for i in items}
+    nb, _ = all_queue("auditor.malnad")
     assert not ({i["project_id"] for i in nb} & {i["project_id"] for i in items})
-    for u in ("mp.kestrel", "ia.kestrel1", "admin"):
+    for u in ("mp.panchganga", "ia.panchganga1", "admin"):
         assert get(u, "/risk-queue").status_code == 403, u
 
 
 def test_withdrawn_not_in_queue():
-    items, _ = all_queue("authority.kestrel")
+    items, _ = all_queue("authority.panchganga")
     assert "SYN-P-0005" not in {i["project"]["source_project_id"] for i in items}
 
 
 def test_duplicate_scope_far_apart_not_flagged():
-    items, _ = all_queue("auditor.kestrel")
+    items, _ = all_queue("auditor.panchganga")
     flagged = []
     for it in items:
         d = next(x for x in it["detectors"] if x["detector_type"] == "DUPLICATE_SCOPE")
@@ -169,7 +169,7 @@ def test_concurrent_confirm_no_500():
     # options {} -> nothing actionable (no new rows) -> expected 4xx for both; never 500. Non-mutating.
     bid = STATE["orig_batch"]
     with ThreadPoolExecutor(2) as ex:
-        rs = list(ex.map(lambda _: post("authority.kestrel", f"/ingestion/{bid}/confirm", json={}), range(2)))
+        rs = list(ex.map(lambda _: post("authority.panchganga", f"/ingestion/{bid}/confirm", json={}), range(2)))
     codes = [r.status_code for r in rs]
     print("confirm codes", codes, [r.json().get("error", {}).get("code") for r in rs])
     assert all(400 <= c < 500 for c in codes), [r.text[:300] for r in rs]

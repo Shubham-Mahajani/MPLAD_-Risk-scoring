@@ -1,6 +1,6 @@
 """Generates the clearly labelled SYNTHETIC sample workbook. All names, places and amounts are fictional.
 
-Deterministic (seeded RNG). Kestrel District is deliberately composed to exercise every risk-detector branch:
+Deterministic (seeded RNG). Panchgangapur District is deliberately composed to exercise every risk-detector branch:
   * Education/sqm has 8 comparable projects and no seeded benchmark, so COST_OUTLIER uses PEER_IQR; two are high outliers.
   * SYN-P-0015 / SYN-P-0016 are a nearby (<1 km), same-scope, overlapping-dates pair (DUPLICATE_SCOPE HIGH/CRITICAL);
     SYN-P-0017 has the same wording but is ~25 km away (capped, far apart).
@@ -21,33 +21,40 @@ OUT = ROOT / "sample_data" / "synthetic_mplads_workbook.xlsx"
 PUBLIC_COPY = ROOT / "frontend" / "public" / "sample_data" / "synthetic_mplads_workbook.xlsx"
 
 # (state, district, implementing agencies of THAT district, centre latitude, centre longitude)
-DISTRICTS = [("Synthetic State Aranya", "Kestrel District", ["SYN-IA-001", "SYN-IA-002"], 21.15, 78.20),
-             ("Synthetic State Aranya", "Marigold District", ["SYN-IA-003"], 21.90, 79.10),
-             ("Synthetic State Varuna", "Northbrook District", ["SYN-IA-004"], 24.30, 76.50),
-             ("Synthetic State Varuna", "Saltmere District", ["SYN-IA-005"], 22.70, 73.90)]
-WORKS = [("Community hall construction", "Community Infrastructure", "sqm", (120, 400), 18000),
-         ("Rural road resurfacing", "Roads", "km", (1, 6), 2400000),
-         ("Drinking water borewell with pump", "Drinking Water", "nos", (1, 3), 650000),
-         ("Primary school classroom block", "Education", "sqm", (80, 240), 21000),
-         ("Solar street lighting", "Energy", "nos", (20, 80), 32000),
-         ("Drainage channel lining", "Sanitation", "rmt", (200, 900), 4200),
-         ("Public library reading room", "Education", "sqm", (60, 150), 19500)]
+# Real state names, fictional districts. Panchgangapur (Western Maharashtra) and Godavarwadi (Marathwada) are in
+# Maharashtra; Malnadpur and Tungabhadrapura are in Karnataka.
+DISTRICTS = [("Maharashtra", "Panchgangapur District", ["SYN-IA-001", "SYN-IA-002"], 16.65, 74.20),
+             ("Maharashtra", "Godavarwadi District", ["SYN-IA-003"], 19.40, 76.00),
+             ("Karnataka", "Malnadpur District", ["SYN-IA-004"], 13.90, 75.20),
+             ("Karnataka", "Tungabhadrapura District", ["SYN-IA-005"], 15.20, 76.40)]
+# Fictional village names (generic Marathi/Kannada style, labelled synthetic wherever shown).
+VILLAGES = ["Kondhwadi", "Sangamwadi", "Ambegad", "Kharadwadi", "Dhamnegaon", "Bhairobawadi", "Hosahalli", "Kerehalli",
+            "Gudnapura", "Madhavgad", "Shindewadi", "Nandgaon Khurd", "Basavanahalli", "Halagur", "Pimpalwadi"]
+WORKS = [("Gram Panchayat community hall construction", "Community Infrastructure", "sqm", (120, 400), 18000),
+         ("Shivar road CC construction", "Roads", "km", (1, 6), 2400000),
+         ("Drinking water borewell with hand pump", "Drinking Water", "nos", (1, 3), 650000),
+         ("Zilla Parishad school classroom block", "Education", "sqm", (80, 240), 21000),
+         ("Solar street light installation", "Energy", "nos", (20, 80), 32000),
+         ("Sanitation drain lining", "Sanitation", "rmt", (200, 900), 4200),
+         ("Anganwadi centre building", "Education", "sqm", (60, 150), 19500)]
 HALL, ROAD, WATER, SCHOOL, SOLAR, DRAIN, LIBRARY = range(7)
 STAGES = ["Advance", "First running bill", "Second running bill", "Final bill"]
-CONTRACTORS = [(f"SYN-CTR-{i:03d}", f"Fictional Builders {name} (Synthetic)") for i, name in
-               enumerate(["Alder", "Birch", "Cedar", "Deodar", "Elm", "Fir", "Gulmohar", "Hazel"], start=1)]
-ALDER, BIRCH, CEDAR = (c[0] for c in CONTRACTORS[:3])
+CONTRACTORS = [(f"SYN-CTR-{i:03d}", f"{name} (Synthetic)") for i, name in
+               enumerate(["Sahyadri Infra Works", "Bhima Constructions", "Shivar Civil Works", "Mauli Builders",
+                          "Ekvira Infra Projects", "Malnad Enterprises", "Hoysala Civil Contractors",
+                          "Godavari Infra Works"], start=1)]
+SAHYADRI, BIRCH, CEDAR = (c[0] for c in CONTRACTORS[:3])
 LIVE = ["IN_PROGRESS", "COMPLETION_REPORTED", "COMPLETED"]
 
-# Kestrel (district 0) layout: slot number -> options. Slots not listed here are plain filler.
-KESTREL_SLOTS = {
+# Panchgangapur (district 0) layout: slot number -> options. Slots not listed here are plain filler.
+PANCHGANGAPUR_SLOTS = {
     **{i: {"work": w, "status_pool": ["IN_PROGRESS", "COMPLETED"]} for i, w in zip(range(1, 7), [ROAD, SOLAR, WATER, DRAIN, ROAD, SOLAR])},
-    7: {"work": SCHOOL, "rate_mult": 2.6, "contractor": ALDER, "status_pool": LIVE},      # high cost outlier
-    8: {"work": SCHOOL, "contractor": ALDER, "status_pool": LIVE},
-    9: {"work": LIBRARY, "contractor": ALDER, "status_pool": LIVE},
-    10: {"work": SCHOOL, "contractor": ALDER, "status_pool": LIVE},
-    11: {"work": SCHOOL, "contractor": ALDER, "status_pool": LIVE},
-    12: {"work": LIBRARY, "contractor": ALDER, "status_pool": LIVE},
+    7: {"work": SCHOOL, "rate_mult": 2.6, "contractor": SAHYADRI, "status_pool": LIVE},      # high cost outlier
+    8: {"work": SCHOOL, "contractor": SAHYADRI, "status_pool": LIVE},
+    9: {"work": LIBRARY, "contractor": SAHYADRI, "status_pool": LIVE},
+    10: {"work": SCHOOL, "contractor": SAHYADRI, "status_pool": LIVE},
+    11: {"work": SCHOOL, "contractor": SAHYADRI, "status_pool": LIVE},
+    12: {"work": LIBRARY, "contractor": SAHYADRI, "status_pool": LIVE},
     13: {"work": SCHOOL, "rate_mult": 1.9, "contractor": BIRCH, "status_pool": LIVE},    # milder cost outlier
     14: {"work": SCHOOL, "contractor": CEDAR, "status_pool": LIVE},
     15: {"work": HALL, "pair": "a", "status_pool": ["IN_PROGRESS"]},                      # nearby overlapping pair
@@ -65,7 +72,7 @@ KESTREL_SLOTS = {
 OTHER_OPTIONS = {31: {"gap": True}, 44: {"gap": True}, 52: {"gap": True}, 38: {"stale": True},
                  33: {"incomplete": True}, 41: {"rate_mult": 2.4}, 47: {"rate_mult": 2.4}, 53: {"rate_mult": 2.4}}
 PAIR_DESC = ("Construction of a single-storey community hall with meeting room and storage block "
-             "at the ward ground (synthetic).")
+             "at the Gram Panchayat ground (synthetic).")
 
 
 def build():
@@ -78,7 +85,7 @@ def build():
                  "Generated for MPLADS Risk Intelligence demo and testing only. Risk outputs are review-priority "
                  "signals requiring verification, not findings.",
                  "Rows SYN-P-0058..0060 contain deliberate validation errors to demonstrate the preview.",
-                 "Kestrel District (SYN-P-0001..0028) is composed to exercise every detector: peer cost outliers, a "
+                 "Panchgangapur District (SYN-P-0001..0028) is composed to exercise every detector: peer cost outliers, a "
                  "nearby overlapping pair, contractor concentration, payment-progress gaps, stale progress, a legitimate "
                  "staged payment and incomplete records."]:
         readme.append([line])
@@ -105,7 +112,7 @@ def build():
     other_n = 0
     for i in range(1, 58):
         if i <= 28:
-            d_idx, o = 0, KESTREL_SLOTS[i]
+            d_idx, o = 0, PANCHGANGAPUR_SLOTS[i]
         else:
             d_idx, o = 1 + other_n % 3, OTHER_OPTIONS.get(i, {})
             other_n += 1
@@ -130,12 +137,12 @@ def build():
         if pair:
             ward, desc = 9, PAIR_DESC
             if pair in ("a", "b"):
-                lat, lon = 21.2000 + (0.004 if pair == "b" else 0.0), 78.2500 + (0.003 if pair == "b" else 0.0)
+                lat, lon = 16.7000 + (0.004 if pair == "b" else 0.0), 74.2500 + (0.003 if pair == "b" else 0.0)
                 start, end = date(2025, 3, 3) + timedelta(days=5 if pair == "b" else 0), date(2025, 12, 15)
                 qty = 240 if pair == "a" else 250
                 sanctioned = round(qty * unit_rate * (1.0 if pair == "a" else 1.02), -2)
             else:
-                lat, lon = 21.2000 + 0.22, 78.2500 + 0.10
+                lat, lon = 16.7000 + 0.22, 74.2500 + 0.10
                 start, end = date(2025, 3, 8), date(2025, 12, 20)
         pid = f"SYN-P-{i:04d}"
         label = f"{ward} extension" if pair == "b" else ward
@@ -145,7 +152,7 @@ def build():
                          None if incomplete else qty, unit, status,
                          None if incomplete else round(lat, 5), None if incomplete else round(lon, 5),
                          start.isoformat(), end.isoformat(), rnd.choice(agencies),
-                         f"Synthetic locality {rnd.randint(1, 99)}"])
+                         f"{VILLAGES[rnd.randint(1, 99) % len(VILLAGES)]} (synthetic locality)"])
         progress_pct = {"SANCTIONED": 0, "IN_PROGRESS": rnd.randint(15, 80), "COMPLETION_REPORTED": 100,
                         "COMPLETED": 100}[status]
         paid_ratio = progress_pct / 100 * rnd.uniform(0.85, 1.0)
@@ -182,13 +189,13 @@ def build():
                           "Reference only; no file attached (synthetic)."])
 
     projects.append(["SYN-P-0058", "Invalid district example (synthetic)", "Deliberate error row.", "Roads",
-                     "Synthetic State Aranya", "Unknown District", 500000, None, 2, "km", "SANCTIONED",
+                     "Maharashtra", "Unknown District", 500000, None, 2, "km", "SANCTIONED",
                      None, None, "2025-03-01", "2025-09-01", None, None])
     projects.append(["SYN-P-0059", "Negative amount example (synthetic)", "Deliberate error row.", "Roads",
-                     "Synthetic State Varuna", "Saltmere District", -1000, None, 1, "km", "SANCTIONED",
+                     "Karnataka", "Tungabhadrapura District", -1000, None, 1, "km", "SANCTIONED",
                      None, None, "2025-03-01", "2025-09-01", None, None])
     projects.append(["SYN-P-0060", "End before start example (synthetic)", "Deliberate error row.", "Energy",
-                     "Synthetic State Varuna", "Northbrook District", 300000, None, 10, "nos", "In Progress",
+                     "Karnataka", "Malnadpur District", 300000, None, 10, "nos", "In Progress",
                      None, None, "2025-08-01", "2025-02-01", None, None])
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -208,9 +215,9 @@ def build_corrected():
             row[6].value = round(row[6].value * 1.1, -2)
         if row[0].value == "SYN-P-0005":
             ws.delete_rows(row[0].row)
-    ws.append(["SYN-P-0061", "Community hall extension — Ward 3, Kestrel (synthetic)", "Synthetic correction example.",
-               "Community Infrastructure", "Synthetic State Aranya", "Kestrel District", 2500000, 2550000, 140, "sqm",
-               "SANCTIONED", 12.5, 75.5, "2025-09-01", "2026-03-01", "SYN-IA-001", "Synthetic locality 7"])
+    ws.append(["SYN-P-0061", "Community hall extension — Ward 3, Panchgangapur (synthetic)", "Synthetic correction example.",
+               "Community Infrastructure", "Maharashtra", "Panchgangapur District", 2500000, 2550000, 140, "sqm",
+               "SANCTIONED", 16.7, 74.3, "2025-09-01", "2026-03-01", "SYN-IA-001", "Madhavgarh (synthetic locality)"])
     pays = wb["Payments"]
     for row in pays.iter_rows(min_row=2):
         if row[1].value == "SYN-P-0001":

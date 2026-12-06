@@ -30,14 +30,14 @@ def post(u, path, **kw):
     return requests.post(f"{API}{path}", headers=h(u), timeout=120, **kw)
 
 
-def preview(path, user="authority.kestrel"):
+def preview(path, user="authority.panchganga"):
     with open(path, "rb") as f:
         r = post(user, "/ingestion/preview", files={"file": (Path(path).name, f)})
     assert r.status_code == 201, r.text
     return r.json()["data"]
 
 
-def find(src, status=None, user="authority.kestrel"):
+def find(src, status=None, user="authority.panchganga"):
     params = {"q": src, "page_size": 50}
     if status:
         params["record_status"] = status
@@ -60,7 +60,7 @@ def needs_fresh():
 def test_health_and_data_present():
     r = requests.get(f"{API}/health", timeout=20)
     assert r.status_code == 200 and r.json()["data"]["status"] == "ok"
-    r = get("authority.kestrel", "/projects", params={"page_size": 100})
+    r = get("authority.panchganga", "/projects", params={"page_size": 100})
     assert r.json()["meta"]["total"] >= 29
     assert len([p for p in r.json()["data"] if p["source_project_id"].startswith("SYN-P-")]) >= 29
 
@@ -95,7 +95,7 @@ def test_corrected_preview_counts_and_field_changes():
 
 def test_confirm_without_options_only_creates():
     needs_fresh()
-    r = post("authority.kestrel", f"/ingestion/{STATE['batch_noopt']}/confirm", json={})
+    r = post("authority.panchganga", f"/ingestion/{STATE['batch_noopt']}/confirm", json={})
     assert r.status_code == 200, r.text
     created = r.json()["data"]["summary"]["created"]
     assert created["projects"] == 1 and created["updated"] == 0 and created["withdrawn"] == 0, created
@@ -110,11 +110,11 @@ def test_stale_preview_409_and_withdraw_missing():
     needs_fresh()
     a, b = preview(WB2), preview(WB2)
     assert a["summary"]["diff"]["projects"]["new"] == 0 and a["summary"]["diff"]["projects"]["updated"] == 1
-    r = post("authority.kestrel", f"/ingestion/{a['id']}/confirm", json={"withdraw_missing": True})
+    r = post("authority.panchganga", f"/ingestion/{a['id']}/confirm", json={"withdraw_missing": True})
     assert r.status_code == 200, r.text
     created = r.json()["data"]["summary"]["created"]
     assert created["updated"] == 0 and created["withdrawn"] == 1, created
-    r2 = post("authority.kestrel", f"/ingestion/{b['id']}/confirm", json={"withdraw_missing": True})
+    r2 = post("authority.panchganga", f"/ingestion/{b['id']}/confirm", json={"withdraw_missing": True})
     assert r2.status_code == 409 and r2.json()["error"]["code"] == "INVALID_STATE_TRANSITION", r2.text
     Path("/tmp/t1_state.json").write_text(json.dumps(STATE))
 
@@ -129,7 +129,7 @@ def test_updates_versioned_and_withdrawn_hidden():
     w = find("SYN-P-0005", "WITHDRAWN")
     assert w and w[0]["record_status"] == "WITHDRAWN"
     STATE["p1"], STATE["p5"] = p1["id"], w[0]["id"]
-    d = get("authority.kestrel", f"/projects/{w[0]['id']}")
+    d = get("authority.panchganga", f"/projects/{w[0]['id']}")
     assert d.status_code == 200 and d.json()["data"]["record_status"] == "WITHDRAWN"
 
 
@@ -149,24 +149,24 @@ def test_corrected_reupload_now_unchanged():
 
 # ---------- Risk engine ----------
 def test_run_permissions():
-    for u in ("authority.kestrel", "mp.kestrel", "ia.kestrel1"):
+    for u in ("authority.panchganga", "mp.panchganga", "ia.panchganga1"):
         r = post(u, "/risk-assessments", json={})
         assert r.status_code == 403, (u, r.status_code)
 
 
 def test_auditor_run():
-    r = post("auditor.kestrel", "/risk-assessments", json={})
+    r = post("auditor.panchganga", "/risk-assessments", json={})
     assert r.status_code == 201, r.text
     d = r.json()["data"]
-    total = get("auditor.kestrel", "/projects", params={"page_size": 1}).json()["meta"]["total"]
+    total = get("auditor.panchganga", "/projects", params={"page_size": 1}).json()["meta"]["total"]
     assert d["assessed"] == total and d["assessed"] > 0 and d["scoring_config_version"] == "demo-v2"
     STATE["run1"] = d
 
 
 def test_queue_permissions():
-    for u in ("auditor.kestrel", "authority.kestrel"):
+    for u in ("auditor.panchganga", "authority.panchganga"):
         assert get(u, "/risk-queue").status_code == 200, u
-    for u in ("mp.kestrel", "ia.kestrel1", "admin"):
+    for u in ("mp.panchganga", "ia.panchganga1", "admin"):
         assert get(u, "/risk-queue").status_code == 403, u
 
 
@@ -182,7 +182,7 @@ def all_queue(u, **params):
 
 
 def test_queue_items_shape_and_order():
-    items = all_queue("auditor.kestrel")
+    items = all_queue("auditor.panchganga")
     assert len(items) == STATE["run1"]["assessed"]
     for it in items:
         assert len(it["detectors"]) == 4
@@ -214,24 +214,24 @@ def test_queue_items_shape_and_order():
 
 def test_band_filter():
     band = STATE["queue"][0]["risk_band"]
-    items = all_queue("auditor.kestrel", risk_band=band)
+    items = all_queue("auditor.panchganga", risk_band=band)
     assert items and all(i["risk_band"] == band for i in items)
 
 
-def test_northbrook_isolation():
-    items = all_queue("auditor.northbrook")
+def test_malnad_isolation():
+    items = all_queue("auditor.malnad")
     kids = {i["project"]["id"] for i in STATE["queue"]}
     assert not [i for i in items if i["project"]["id"] in kids]
-    r = get("auditor.northbrook", f"/risk-assessments/{STATE['queue'][0]['id']}")
+    r = get("auditor.malnad", f"/risk-assessments/{STATE['queue'][0]['id']}")
     assert r.status_code == 404
-    assert get("auditor.kestrel", f"/risk-assessments/{STATE['queue'][0]['id']}").status_code == 200
+    assert get("auditor.panchganga", f"/risk-assessments/{STATE['queue'][0]['id']}").status_code == 200
 
 
 def test_rerun_increments_version_same_hash():
     before = {i["project_id"]: i for i in STATE["queue"]}
-    r = post("auditor.kestrel", "/risk-assessments", json={})
+    r = post("auditor.panchganga", "/risk-assessments", json={})
     assert r.status_code == 201
-    after = {i["project_id"]: i for i in all_queue("auditor.kestrel")}
+    after = {i["project_id"]: i for i in all_queue("auditor.panchganga")}
     for pid, a in before.items():
         assert after[pid]["assessment_version"] == a["assessment_version"] + 1
         assert after[pid]["input_snapshot_hash"] == a["input_snapshot_hash"]
@@ -240,10 +240,10 @@ def test_rerun_increments_version_same_hash():
 
 def test_project_detail_risk_visibility():
     pid = STATE["queue"][0]["project_id"]
-    d = get("auditor.kestrel", f"/projects/{pid}").json()["data"]
+    d = get("auditor.panchganga", f"/projects/{pid}").json()["data"]
     assert d["latest_assessment"] and len(d["latest_assessment"]["detectors"]) == 4
-    assert "latest_assessment" in get("authority.kestrel", f"/projects/{pid}").json()["data"]
-    mp = get("mp.kestrel", f"/projects/{pid}")
+    assert "latest_assessment" in get("authority.panchganga", f"/projects/{pid}").json()["data"]
+    mp = get("mp.panchganga", f"/projects/{pid}")
     if mp.status_code == 200:
         assert "latest_assessment" not in mp.json()["data"]
 

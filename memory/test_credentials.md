@@ -9,12 +9,12 @@ Use tokens as `Authorization: Bearer <token>`; for the UI open `<preview>/sign-i
 | Email | App role | Scope |
 |---|---|---|
 | admin+clerk_test@example.com | PLATFORM_ADMIN | — |
-| auditor.kestrel+clerk_test@example.com | DISTRICT_AUDITOR | Kestrel District |
-| authority.kestrel+clerk_test@example.com | DISTRICT_AUTHORITY | Synthetic State Aranya (Kestrel + Marigold) |
-| auditor.northbrook+clerk_test@example.com | DISTRICT_AUDITOR | Northbrook District |
-| ia.kestrel1+clerk_test@example.com | IMPLEMENTING_AGENCY | SYN-IA-001 Kestrel Rural Works Division |
-| ia.kestrel2+clerk_test@example.com | IMPLEMENTING_AGENCY | SYN-IA-002 Kestrel Municipal Engineering Cell |
-| mp.kestrel+clerk_test@example.com | MP_OFFICE | Kestrel Synthetic Constituency (→ Kestrel District) |
+| auditor.panchganga+clerk_test@example.com | DISTRICT_AUDITOR | Panchgangapur District |
+| authority.panchganga+clerk_test@example.com | DISTRICT_AUTHORITY | Maharashtra (Panchgangapur + Godavarwadi) |
+| auditor.malnad+clerk_test@example.com | DISTRICT_AUDITOR | Malnadpur District |
+| ia.panchganga1+clerk_test@example.com | IMPLEMENTING_AGENCY | SYN-IA-001 Panchgangapur Zilla Parishad Public Works Division |
+| ia.panchganga2+clerk_test@example.com | IMPLEMENTING_AGENCY | SYN-IA-002 Panchgangapur Municipal Corporation Engineering Cell |
+| mp.panchganga+clerk_test@example.com | MP_OFFICE | Panchgangapur Lok Sabha Constituency (Synthetic) (→ Panchgangapur District) |
 | pending+clerk_test@example.com | none (awaiting access) | — |
 
 Password for all test users (not usable in UI, Google-only): read from DEV_TEST_USER_PASSWORD in backend/.env (never committed).

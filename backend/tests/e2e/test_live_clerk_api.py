@@ -1,7 +1,7 @@
 """Live end-to-end API tests against the public preview URL with real Clerk tokens.
 Prereq: `python scripts/dev_test_users.py --tickets` (writes /tmp/dev_tokens.json) and
 `python backend/tests/t1_make_temp_user.py` (writes /tmp/t1_temp_user.json). Sample workbook must already be
-confirmed once by authority.kestrel (done in the UI run)."""
+confirmed once by authority.panchganga (done in the UI run)."""
 import json
 import os
 from pathlib import Path
@@ -43,8 +43,8 @@ def all_projects(user, **params):
 
 @pytest.fixture(scope="module")
 def ref():
-    j = {x["name"]: x["id"] for x in get("authority.kestrel", "/jurisdictions").json()["data"]}
-    a = {x["source_agency_id"]: x for x in get("authority.kestrel", "/agencies").json()["data"]}
+    j = {x["name"]: x["id"] for x in get("authority.panchganga", "/jurisdictions").json()["data"]}
+    a = {x["source_agency_id"]: x for x in get("authority.panchganga", "/agencies").json()["data"]}
     return {"j": j, "a": a}
 
 
@@ -71,7 +71,7 @@ def test_pending_user():
 # --- ingestion ---
 def test_reupload_duplicate_and_confirm_refused():
     with open(WB, "rb") as f:
-        r = post("authority.kestrel", "/ingestion/preview", files={"file": ("synthetic_mplads_workbook.xlsx", f)})
+        r = post("authority.panchganga", "/ingestion/preview", files={"file": ("synthetic_mplads_workbook.xlsx", f)})
     assert r.status_code == 201, r.text
     b = r.json()["data"]
     assert len(b["file_sha256"]) == 64
@@ -80,72 +80,72 @@ def test_reupload_duplicate_and_confirm_refused():
     # after the corrected workbook was applied (iteration_2) the original shows updates/removals, so can_confirm may be
     # true; with no options and no new rows, confirm must still refuse (nothing would change).
     assert b["summary"]["diff"]["projects"]["new"] == 0
-    c = post("authority.kestrel", f"/ingestion/{b['id']}/confirm", json={})
+    c = post("authority.panchganga", f"/ingestion/{b['id']}/confirm", json={})
     assert c.status_code == 422 and c.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
 def test_confirmed_batch_has_expected_errors_and_second_confirm_409():
-    lst = get("authority.kestrel", "/ingestion", params={"page_size": 100})
+    lst = get("authority.panchganga", "/ingestion", params={"page_size": 100})
     assert lst.status_code == 200 and "total" in lst.json()["meta"]
     confirmed = [b for b in lst.json()["data"] if b["status"] == "CONFIRMED"]
     assert confirmed, "no confirmed batch"
-    b = get("authority.kestrel", f"/ingestion/{confirmed[-1]['id']}").json()["data"]
+    b = get("authority.panchganga", f"/ingestion/{confirmed[-1]['id']}").json()["data"]
     codes = {i["code"] for i in b["issues"] if i["severity"] == "ERROR"}
     for code in ("OUT_OF_SCOPE", "NEGATIVE_AMOUNT", "UNKNOWN_REFERENCE", "DATE_ORDER", "OUT_OF_RANGE"):
         assert code in codes, code
     assert any("Unknown District" in i["message"] for i in b["issues"] if i["code"] == "UNKNOWN_REFERENCE")
     assert any(i["sheet"] == "progress" for i in b["issues"] if i["code"] == "OUT_OF_RANGE")
-    r = post("authority.kestrel", f"/ingestion/{b['id']}/confirm")
+    r = post("authority.panchganga", f"/ingestion/{b['id']}/confirm")
     assert r.status_code == 409 and r.json()["error"]["code"] == "INVALID_STATE_TRANSITION"
 
 
 def test_ingestion_forbidden_for_ia_and_mp():
-    assert get("ia.kestrel1", "/ingestion").status_code == 403
-    assert get("mp.kestrel", "/ingestion").status_code == 403
+    assert get("ia.panchganga1", "/ingestion").status_code == 403
+    assert get("mp.panchganga", "/ingestion").status_code == 403
 
 
 def test_other_user_cannot_confirm_batch():
-    lst = get("authority.kestrel", "/ingestion", params={"page_size": 5}).json()["data"]
-    r = post("auditor.kestrel", f"/ingestion/{lst[0]['id']}/confirm")
+    lst = get("authority.panchganga", "/ingestion", params={"page_size": 5}).json()["data"]
+    r = post("auditor.panchganga", f"/ingestion/{lst[0]['id']}/confirm")
     assert r.status_code == 404
 
 
 # --- scope ---
-def test_auditor_kestrel_scope(ref):
-    items, total = all_projects("auditor.kestrel")
+def test_auditor_panchganga_scope(ref):
+    items, total = all_projects("auditor.panchganga")
     assert total > 0
-    assert {p["district_id"] for p in items} == {ref["j"]["Kestrel District"]}
+    assert {p["district_id"] for p in items} == {ref["j"]["Panchgangapur District"]}
 
 
-def test_auditor_northbrook_sees_no_aranya(ref):
-    items, _ = all_projects("auditor.northbrook")
-    aranya = {ref["j"]["Kestrel District"], ref["j"]["Marigold District"]}
-    assert not [p for p in items if p["district_id"] in aranya]
-    kp, _ = all_projects("auditor.kestrel")
-    assert get("auditor.northbrook", f"/projects/{kp[0]['id']}").status_code == 404
+def test_auditor_malnad_sees_no_maharashtra(ref):
+    items, _ = all_projects("auditor.malnad")
+    maharashtra = {ref["j"]["Panchgangapur District"], ref["j"]["Godavarwadi District"]}
+    assert not [p for p in items if p["district_id"] in maharashtra]
+    kp, _ = all_projects("auditor.panchganga")
+    assert get("auditor.malnad", f"/projects/{kp[0]['id']}").status_code == 404
 
 
 def test_ia_scope(ref):
-    items, total = all_projects("ia.kestrel1")
+    items, total = all_projects("ia.panchganga1")
     assert total > 0
     ia1 = ref["a"]["SYN-IA-001"]["id"]
     assert all(p["implementing_agency_id"] == ia1 for p in items)
-    ia2_items, _ = all_projects("ia.kestrel2")
+    ia2_items, _ = all_projects("ia.panchganga2")
     assert ia2_items
-    assert get("ia.kestrel1", f"/projects/{ia2_items[0]['id']}").status_code == 404
+    assert get("ia.panchganga1", f"/projects/{ia2_items[0]['id']}").status_code == 404
 
 
 def test_mp_detail_progress_no_payments():
-    items, _ = all_projects("mp.kestrel")
+    items, _ = all_projects("mp.panchganga")
     assert items
-    d = get("mp.kestrel", f"/projects/{items[0]['id']}").json()["data"]
+    d = get("mp.panchganga", f"/projects/{items[0]['id']}").json()["data"]
     assert "progress_updates" in d and "payments" not in d and "documents" not in d
 
 
 def test_auditor_detail_has_payments_and_provenance():
-    items, _ = all_projects("auditor.kestrel")
+    items, _ = all_projects("auditor.panchganga")
     wb = [p for p in items if (p.get("source_project_id") or "").startswith("SYN-P-")]
-    d = get("auditor.kestrel", f"/projects/{wb[0]['id']}").json()["data"]
+    d = get("auditor.panchganga", f"/projects/{wb[0]['id']}").json()["data"]
     assert "payments" in d and "progress_updates" in d and d["source_batch"]["file_sha256"]
     for x in d["payments"]:
         assert isinstance(x["amount"], str)
@@ -165,7 +165,7 @@ def test_admin_metadata_only_and_logged():
 # --- recommendation + assignment (on a TEST_ recommendation) ---
 @pytest.fixture(scope="module")
 def rec(ref):
-    r = post("mp.kestrel", "/projects", json={"title": "TEST_T1 recommendation", "district_id": ref["j"]["Kestrel District"],
+    r = post("mp.panchganga", "/projects", json={"title": "TEST_T1 recommendation", "district_id": ref["j"]["Panchgangapur District"],
                                               "estimated_amount": "125000.50"})
     assert r.status_code == 201, r.text
     d = r.json()["data"]
@@ -174,34 +174,34 @@ def rec(ref):
 
 
 def test_recommendation_scope_and_role(ref, rec):
-    r = post("mp.kestrel", "/projects", json={"title": "TEST_T1 out", "district_id": ref["j"]["Northbrook District"]})
+    r = post("mp.panchganga", "/projects", json={"title": "TEST_T1 out", "district_id": ref["j"]["Malnadpur District"]})
     assert r.status_code == 403
-    r = post("auditor.kestrel", "/projects", json={"title": "TEST_T1 aud", "district_id": ref["j"]["Kestrel District"]})
+    r = post("auditor.panchganga", "/projects", json={"title": "TEST_T1 aud", "district_id": ref["j"]["Panchgangapur District"]})
     assert r.status_code == 403
-    assert get("mp.kestrel", f"/projects/{rec['id']}").status_code == 200
+    assert get("mp.panchganga", f"/projects/{rec['id']}").status_code == 200
 
 
 def test_assignment_flow(ref, rec):
     pid = rec["id"]
     ia1, ia2, ia3 = (ref["a"][k]["id"] for k in ("SYN-IA-001", "SYN-IA-002", "SYN-IA-003"))
-    assert get("ia.kestrel1", f"/projects/{pid}").status_code == 404
-    r = post("authority.kestrel", f"/projects/{pid}/assignments", json={"implementing_agency_id": ia1, "reason": "TEST_T1 first"})
+    assert get("ia.panchganga1", f"/projects/{pid}").status_code == 404
+    r = post("authority.panchganga", f"/projects/{pid}/assignments", json={"implementing_agency_id": ia1, "reason": "TEST_T1 first"})
     assert r.status_code == 201, r.text
-    assert get("ia.kestrel1", f"/projects/{pid}").status_code == 200
-    r = post("authority.kestrel", f"/projects/{pid}/assignments", json={"implementing_agency_id": ia1, "reason": "TEST_T1 dup"})
+    assert get("ia.panchganga1", f"/projects/{pid}").status_code == 200
+    r = post("authority.panchganga", f"/projects/{pid}/assignments", json={"implementing_agency_id": ia1, "reason": "TEST_T1 dup"})
     assert r.status_code == 409
-    r = post("authority.kestrel", f"/projects/{pid}/assignments", json={"implementing_agency_id": ia3, "reason": "TEST_T1 other district"})
+    r = post("authority.panchganga", f"/projects/{pid}/assignments", json={"implementing_agency_id": ia3, "reason": "TEST_T1 other district"})
     assert r.status_code == 422
-    for u in ("mp.kestrel", "auditor.kestrel", "admin"):
+    for u in ("mp.panchganga", "auditor.panchganga", "admin"):
         assert post(u, f"/projects/{pid}/assignments", json={"implementing_agency_id": ia2, "reason": "TEST_T1 x"}).status_code == 403
-    r = post("authority.kestrel", f"/projects/{pid}/assignments", json={"implementing_agency_id": ia2, "reason": "TEST_T1 swap"})
+    r = post("authority.panchganga", f"/projects/{pid}/assignments", json={"implementing_agency_id": ia2, "reason": "TEST_T1 swap"})
     assert r.status_code == 201
-    d = get("authority.kestrel", f"/projects/{pid}").json()["data"]
+    d = get("authority.panchganga", f"/projects/{pid}").json()["data"]
     st = {a["implementing_agency_id"]: a["assignment_status"] for a in d["assignments"]}
     assert st == {ia1: "ENDED", ia2: "ACTIVE"}
-    assert get("ia.kestrel1", f"/projects/{pid}").status_code == 404
-    assert get("ia.kestrel2", f"/projects/{pid}").status_code == 200
-    r = post("authority.kestrel", f"/projects/{pid}/assignments", json={"implementing_agency_id": ia1, "reason": "   "})
+    assert get("ia.panchganga1", f"/projects/{pid}").status_code == 404
+    assert get("ia.panchganga2", f"/projects/{pid}").status_code == 200
+    r = post("authority.panchganga", f"/projects/{pid}/assignments", json={"implementing_agency_id": ia1, "reason": "   "})
     assert r.status_code == 422
 
 
@@ -211,16 +211,16 @@ def test_admin_users_and_access_update(ref):
     th = {"Authorization": f"Bearer {tmp['token']}"}
     me = requests.get(f"{API}/auth/me", headers=th, timeout=30)
     assert me.status_code in (200, 403)  # temp user may be deactivated by a previous run; the PATCHes below reset it
-    assert get("auditor.kestrel", "/admin/users").status_code == 403
+    assert get("auditor.panchganga", "/admin/users").status_code == 403
     users = get("admin", "/admin/users").json()["data"]
     uid = next(u["id"] for u in users if u["email"] == tmp["email"])
     admin_id = next(u["id"] for u in users if u["email"] == "admin" + S)
     pat = lambda body: requests.patch(f"{API}/admin/users/{uid}", json=body, headers=h("admin"), timeout=30)
     assert pat({"role": "IMPLEMENTING_AGENCY"}).status_code == 422
-    r = pat({"role": "DISTRICT_AUDITOR", "is_active": True, "jurisdiction_ids": [ref["j"]["Marigold District"]]})
+    r = pat({"role": "DISTRICT_AUDITOR", "is_active": True, "jurisdiction_ids": [ref["j"]["Godavarwadi District"]]})
     assert r.status_code == 200 and r.json()["data"]["role"] == "DISTRICT_AUDITOR"
     items = requests.get(f"{API}/projects", headers=th, params={"page_size": 100}, timeout=30).json()["data"]
-    assert items and all(p["district_id"] == ref["j"]["Marigold District"] for p in items)
+    assert items and all(p["district_id"] == ref["j"]["Godavarwadi District"] for p in items)
     ev = get("admin", "/audit-events", params={"action": "USER_ACCESS_UPDATED", "entity_id": uid}).json()
     assert ev["meta"]["total"] >= 1
     # T1 iteration_2: only probe the last-admin guard when this is the sole active admin; otherwise the PATCH
@@ -244,6 +244,6 @@ def test_audit_chain():
 
 
 def test_audit_scoped_for_ia():
-    ev = get("ia.kestrel1", "/audit-events", params={"page_size": 100}).json()["data"]
-    me = get("ia.kestrel1", "/auth/me").json()["data"]
+    ev = get("ia.panchganga1", "/audit-events", params={"page_size": 100}).json()["data"]
+    me = get("ia.panchganga1", "/auth/me").json()["data"]
     assert all(e["actor_user_id"] == me["id"] for e in ev)

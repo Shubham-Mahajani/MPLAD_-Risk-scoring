@@ -88,8 +88,8 @@ def test_full_lifecycle(client):
 
     run = uuid.uuid4().hex[:6]
     with SessionLocal() as db:
-        district = db.scalar(select(Jurisdiction).where(Jurisdiction.name == "Kestrel District"))
-        other = db.scalar(select(Jurisdiction).where(Jurisdiction.name == "Northbrook District"))
+        district = db.scalar(select(Jurisdiction).where(Jurisdiction.name == "Panchgangapur District"))
+        other = db.scalar(select(Jurisdiction).where(Jurisdiction.name == "Malnadpur District"))
         agency = db.scalar(select(ImplementingAgency).where(ImplementingAgency.district_id == district.id,
                                                             ImplementingAgency.is_active.is_(True)))
         foreign = db.scalar(select(ImplementingAgency).where(ImplementingAgency.district_id == other.id))
