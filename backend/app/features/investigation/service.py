@@ -67,8 +67,8 @@ def to_dict(db: Session, inv: Investigation) -> dict:
 
 
 def allowed_transitions(inv: Investigation) -> list[str]:
-    nxt = sorted(t.value for t in TRANSITIONS[inv.investigation_status])
-    return nxt + ([S.CLOSED.value] if inv.investigation_status != S.CLOSED else [])
+    # CLOSED is excluded: change_status rejects it; closing goes through the outcome endpoint.
+    return sorted(t.value for t in TRANSITIONS[inv.investigation_status] if t != S.CLOSED)
 
 
 def notes_for(db: Session, inv_id: str, include_system: bool = True) -> list[dict]:

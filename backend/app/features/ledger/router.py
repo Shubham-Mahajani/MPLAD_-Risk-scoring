@@ -25,13 +25,31 @@ def _scope(db: Session, user: User):
     return AuditEvent.actor_user_id == user.id
 
 
+OUT_OF_SCOPE_NOTE = "The chain is invalid at or after a point outside your scope."
+
+
+def neutralise_verify_result(db: Session, user: User, result: dict) -> dict:
+    """Hide the broken event's id/timestamp from district roles when it lies outside their scope."""
+    if result.get("valid") or not result.get("first_broken_event_id"):
+        return result
+    if user.role not in (Role.DISTRICT_AUTHORITY, Role.DISTRICT_AUDITOR):
+        return result
+    clause = _scope(db, user)
+    if clause is None:
+        return result
+    visible = db.scalar(select(AuditEvent.id).where(AuditEvent.id == result["first_broken_event_id"], clause))
+    if visible is not None:
+        return result
+    return {**result, "first_broken_event_id": None, "first_broken_at": None, "note": OUT_OF_SCOPE_NOTE}
+
+
 @router.get("/audit-events/verify")
 def verify_audit_chain(user: User = Depends(require_permission("audit.verify")), db: Session = Depends(get_db)):
     result = ledger.verify_chain(db)
     ledger.record(db, user.id, "AUDIT_CHAIN_VERIFIED", "audit_chain", None,
                   {k: result[k] for k in ("valid", "checked_events", "first_broken_event_id")})
     db.commit()
-    return ok(result)
+    return ok(neutralise_verify_result(db, user, result))
 
 
 @router.get("/audit-events")

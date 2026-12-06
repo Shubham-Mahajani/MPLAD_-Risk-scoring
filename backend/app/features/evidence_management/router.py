@@ -1,5 +1,4 @@
 from datetime import date
-from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import Response
@@ -43,9 +42,7 @@ def upload_evidence(file: UploadFile = File(...), document_type: str = Form(...,
 def download_evidence(evidence_id: str, user: User = Depends(require_permission("evidence.view")),
                       db: Session = Depends(get_db)):
     d, data = service.download(db, user, evidence_id)
-    clean = "".join(c for c in d.original_filename if ord(c) >= 32 and ord(c) != 127) or "evidence"
-    ascii_name = "".join(c if c.isascii() and c not in '"\\;' else "_" for c in clean)
-    headers = {"Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(clean)}",
+    headers = {"Content-Disposition": service.content_disposition(d.original_filename),
                "X-Content-SHA256": d.sha256 or "", "X-Content-Type-Options": "nosniff",
                "Cache-Control": "no-store"}
     return Response(content=data, media_type="application/octet-stream", headers=headers)

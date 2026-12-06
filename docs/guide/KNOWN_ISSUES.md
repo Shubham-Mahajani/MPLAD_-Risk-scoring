@@ -31,17 +31,23 @@ Known results, stated only as recorded in this repository (not re-run when this 
 - **Synthetic data.** The whole dataset is fictional; do not load real personal or government data without a data-protection review.
 - **CORS** defaults to `*` with credentials allowed; set `CORS_ORIGINS` explicitly for any real deployment.
 
-### Known issues (from an internal backend review; checked against current code where noted)
+### Fixed (from the internal backend review and a follow-up security pass)
 
-1. `allowed_transitions` for investigations always lists `CLOSED`, but `PATCH .../status` rejects it with 409 (closing is via the outcome form). The UI must route "close" to the outcome form. (Still present in code.)
-2. Evidence download builds `Content-Disposition` from the stored filename; ASCII control characters are not stripped, so a crafted filename could break the header. (Still present in code.)
-3. AI prompt hardening gap: project description and document filenames are placed in the "trusted" JSON part of the prompt; only extracted evidence text and note text are wrapped as untrusted. (Still present in code.)
-4. AI brief: free-text output is not screened for verdict language (only citations are grounded); no rate limit or idempotency (a double click makes two paid calls); the LLM call runs while a database session is open; failed attempts are not audited.
-5. `GET /audit-events/verify` is global and unthrottled; any AUD or DA can learn whether the chain is broken anywhere and where, and each call scans the table and writes an audit event.
-6. Performance indexes from `0006` are not created concurrently and are not declared in the models, so Alembic autogenerate would propose dropping them.
-7. Dashboard average data completeness divides by assessment count including rows with a null completeness score (minor numeric drift).
-8. Investigation list does about three lookups per row (project, district, reviewer).
-9. Evidence upload does not check that the target investigation is open; PDF text extraction runs in the request thread with only a page cap.
+- **Case-evidence leak in project detail.** `project_detail` documents are now ACTIVE-only and exclude investigation-linked evidence unless the role holds `investigation.view`, matching the `/evidence` endpoints (`project_management/service.py`, `project_documents_stmt`). Tests: `tests/unit/test_fix_case_evidence_visibility.py`.
+- **Filename control characters.** Uploaded filenames are sanitised (control, bidi and line-separator characters, quotes, path separators and `..` removed; length capped; Devanagari kept) and downloads use an RFC 6266/5987 `Content-Disposition` (`evidence_management/service.py`, `sanitize_filename`, `content_disposition`). Tests: `tests/unit/test_fix_filenames.py`.
+- **AI prompt trust boundary.** Only server-derived ids, statuses, numbers and engine output are in the trusted JSON; every user-entered string (titles, descriptions, filenames, reasons, notes, source descriptions, extracted text) is in capped, delimiter-stripped untrusted blocks (`investigator_agent/service.py`, `build_prompt`). Tests: `tests/unit/test_fix_ai_prompt_boundary.py`.
+- **`CLOSED` in `allowed_transitions`.** Removed; closing is via the outcome endpoint (`investigation/service.py`). Test: `tests/unit/test_fix_status_and_verify.py`.
+- **Audit verify scope leak.** For district-scoped roles the broken-event id and time are blanked (keys kept) when the event is outside their scope (`ledger/router.py`). Test: same file.
+
+### Known issues (remaining)
+
+- Clerk JWT audience and authorized-party claims are still not checked (auth deliberately left unchanged).
+1. AI brief: free-text output is not screened for verdict language (only citations are grounded); no rate limit or idempotency (a double click makes two paid calls); the LLM call runs while a database session is open; failed attempts are not audited.
+2. `GET /audit-events/verify` is global and unthrottled; any AUD or DA can still learn whether the chain is broken somewhere (the location is now hidden outside their scope), and each call scans the table and writes an audit event.
+3. Performance indexes from `0006` are not created concurrently and are not declared in the models, so Alembic autogenerate would propose dropping them.
+4. Dashboard average data completeness divides by assessment count including rows with a null completeness score (minor numeric drift).
+5. Investigation list does about three lookups per row (project, district, reviewer).
+6. Evidence upload does not check that the target investigation is open; PDF text extraction runs in the request thread with only a page cap.
 
 ### Known limitations and next steps
 
