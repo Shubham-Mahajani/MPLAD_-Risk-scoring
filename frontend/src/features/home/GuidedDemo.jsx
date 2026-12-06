@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, Check, PlayCircle, X } from "lucide-react";
 import { useFetch } from "../../shared/hooks";
 import { useCan, useMe } from "../../app/MeContext";
+import { useLang } from "../../app/lang";
 
 const KEY = "mplads.home.demo.v1";
 const read = () => { try { return JSON.parse(window.localStorage.getItem(KEY) || "{}"); } catch { return {}; } };
@@ -11,6 +12,7 @@ const read = () => { try { return JSON.parse(window.localStorage.getItem(KEY) ||
 export default function GuidedDemo() {
   const can = useCan();
   const { me } = useMe() || {};
+  const { t } = useLang();
   const [params, setParams] = useSearchParams();
   const [st, setSt] = useState(read);
   const wantsOpen = params.get("demo") === "1";
@@ -29,32 +31,35 @@ export default function GuidedDemo() {
 
   const hero = top.data?.[0];
   const heroId = hero?.project_id || hero?.project?.id;
-  const heroCode = hero?.project?.source_project_id || "the top-ranked project";
-  const heroScore = hero?.overall_risk_score != null ? ` (score ${Number(hero.overall_risk_score).toFixed(1)})` : "";
+  const heroCode = hero?.project?.source_project_id || t("gdTopRankedFallback");
+  const heroScore = hero?.overall_risk_score != null ? t("gdScoreNote", { score: Number(hero.overall_risk_score).toFixed(1) }) : "";
   const anyId = first.data?.[0]?.id;
   const role = me?.role;
 
   const steps = useMemo(() => {
     const projLink = (tab) => (heroId ? `/projects/${heroId}${tab ? `?tab=${tab}` : ""}` : "/projects");
-    if (canRisk) return [
-      { id: "upload", perm: "ingestion.upload", title: "Upload a workbook", body: "Preview the file, see row-level errors and what would change, then confirm.", to: "/ingestion", cta: "Open upload" },
-      { id: "queue", perm: "risk.view", title: "Open the risk queue", body: "Projects sorted by review priority, with coverage shown so missing data is never read as low risk.", to: "/risk-queue", cta: "Open queue" },
-      { id: "why", perm: "risk.view", title: `Inspect ${heroCode}: why it ranks here`, body: `${heroScore ? `Top of the queue${heroScore}. ` : ""}Open the Risk tab for the score breakdown and the comparison with peers.`, to: projLink("risk"), cta: "Open Risk tab" },
-      { id: "map", perm: "dashboard.view", title: "See the district map", body: "Schematic tiles by review priority, with a table fallback.", to: "/map", cta: "Open map" },
-      { id: "brief", perm: "risk.view", title: "Print the case brief", body: "On the Risk tab choose Print case brief for a one-page summary to sign and file.", to: projLink("risk"), cta: "Open case to print" },
-    ];
+    if (canRisk) {
+      const topNote = heroScore ? t("gdTopOfQueue", { scoreNote: heroScore }) : "";
+      return [
+        { id: "upload", perm: "ingestion.upload", title: t("gdStepUploadTitle"), body: t("gdStepUploadBody"), to: "/ingestion", cta: t("gdStepUploadCta") },
+        { id: "queue", perm: "risk.view", title: t("gdStepQueueTitle"), body: t("gdStepQueueBody"), to: "/risk-queue", cta: t("gdStepQueueCta") },
+        { id: "why", perm: "risk.view", title: t("gdStepWhyTitle", { code: heroCode }), body: t("gdStepWhyBody", { topNote }), to: projLink("risk"), cta: t("gdStepWhyCta") },
+        { id: "map", perm: "dashboard.view", title: t("gdStepMapTitle"), body: t("gdStepMapBody"), to: "/map", cta: t("gdStepMapCta") },
+        { id: "brief", perm: "risk.view", title: t("gdStepBriefTitle"), body: t("gdStepBriefBody"), to: projLink("risk"), cta: t("gdStepBriefCta") },
+      ];
+    }
     if (role === "PLATFORM_ADMIN") return [
-      { id: "users", perm: "users.manage", title: "Review who has access", body: "Give new sign-ins a role and scope, or turn access off.", to: "/admin/users", cta: "Open users" },
-      { id: "audit", perm: "audit.view", title: "Check the audit trail", body: "Every change is recorded in a tamper-evident chain.", to: "/audit", cta: "Open audit trail" },
+      { id: "users", perm: "users.manage", title: t("gdStepUsersTitle"), body: t("gdStepUsersBody"), to: "/admin/users", cta: t("gdStepUsersCta") },
+      { id: "audit", perm: "audit.view", title: t("gdStepAuditTitle"), body: t("gdStepAuditBody"), to: "/audit", cta: t("gdStepAuditCta") },
     ];
     const ia = role === "IMPLEMENTING_AGENCY";
     return [
-      { id: "projects", perm: "project.view", title: ia ? "See your assigned works" : "See the works in your scope", body: "Filter by status or district and open any record.", to: "/projects", cta: "Open projects" },
-      { id: "one", perm: "project.view", title: "Open one work", body: ia ? "Check its status, then use the Progress tab to report progress." : "Check its status, payments and documents you are allowed to see.", to: anyId ? `/projects/${anyId}` : "/projects", cta: "Open a work" },
-      { id: "map", perm: "dashboard.view", title: "See the district map", body: "Where works are concentrated across your scope.", to: "/map", cta: "Open map" },
-      { id: "audit", perm: "audit.view", title: "Check the audit trail", body: "See what was recorded about your actions.", to: "/audit", cta: "Open audit trail" },
+      { id: "projects", perm: "project.view", title: ia ? t("gdStepProjIaTitle") : t("gdStepProjOtherTitle"), body: t("gdStepProjBody"), to: "/projects", cta: t("gdStepProjCta") },
+      { id: "one", perm: "project.view", title: t("gdStepOneTitle"), body: ia ? t("gdStepOneIaBody") : t("gdStepOneOtherBody"), to: anyId ? `/projects/${anyId}` : "/projects", cta: t("gdStepOneCta") },
+      { id: "map", perm: "dashboard.view", title: t("gdStepMapTitle"), body: t("gdStepMapOtherBody"), to: "/map", cta: t("gdStepMapCta") },
+      { id: "audit", perm: "audit.view", title: t("gdStepAuditTitle"), body: t("gdStepAuditSelfBody"), to: "/audit", cta: t("gdStepAuditCta") },
     ];
-  }, [canRisk, heroId, heroCode, heroScore, anyId, role]);
+  }, [canRisk, heroId, heroCode, heroScore, anyId, role, t]);
 
   const mine = steps.filter((s) => can(s.perm));
   if (!mine.length) return null;
@@ -65,8 +70,8 @@ export default function GuidedDemo() {
   if (st.dismissed) {
     return (
       <p className="gd-closed" data-testid="guided-demo-closed">
-        <PlayCircle size={16} aria-hidden="true" /> Guided demo hidden.{" "}
-        <button type="button" className="home-linkbtn" onClick={() => setSt({ ...st, dismissed: false })} data-testid="guided-demo-show">Show the guided demo</button>
+        <PlayCircle size={16} aria-hidden="true" /> {t("gdHiddenMsg")}{" "}
+        <button type="button" className="home-linkbtn" onClick={() => setSt({ ...st, dismissed: false })} data-testid="guided-demo-show">{t("gdShowBtn")}</button>
       </p>
     );
   }
@@ -74,12 +79,12 @@ export default function GuidedDemo() {
     <section className="home-card gd" aria-labelledby="gd-h" data-testid="guided-demo">
       <div className="home-card-head">
         <div>
-          <p className="kicker">Guided demo</p>
-          <h2 id="gd-h">{mine.length} steps to see the whole story</h2>
+          <p className="kicker">{t("gdKicker")}</p>
+          <h2 id="gd-h">{t("gdHeading", { n: mine.length })}</h2>
         </div>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSt({ ...st, dismissed: true })} aria-label="Dismiss guided demo" data-testid="guided-demo-dismiss"><X size={14} aria-hidden="true" /> Dismiss</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSt({ ...st, dismissed: true })} aria-label={t("gdDismissAria")} data-testid="guided-demo-dismiss"><X size={14} aria-hidden="true" /> {t("commonDismiss")}</button>
       </div>
-      <p className="home-sub" aria-live="polite">{done} of {mine.length} visited. Steps your role cannot do are left out. All data is synthetic.</p>
+      <p className="home-sub" aria-live="polite">{t("gdSub", { done, total: mine.length })}</p>
       <ol className="gd-steps">
         {mine.map((s, i) => (
           <li key={s.id} className={`gd-step${visited[s.id] ? " is-done" : ""}`} data-testid={`guided-demo-step-${s.id}`}>

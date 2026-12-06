@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, CheckCircle2, Clock, Compass, Info, Keyboard, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { useFetch } from "../../shared/hooks";
-import { ROLE_LABELS, useCan, useMe } from "../../app/MeContext";
+import { useCan, useMe } from "../../app/MeContext";
+import { useLang } from "../../app/lang";
+import { labelRole } from "../../shared/constants";
 import { Skeleton } from "../../shared/ui";
-import { ATTENTION, CHECKLISTS, LOOP, ROLE_SCOPE_COPY, ROLE_STEPS, TASKS } from "./homeConfig";
+import { getHomeConfig } from "./homeConfig";
 import GuidedDemo from "./GuidedDemo";
 import { clearRecent, getRecent, rememberProject } from "./recent";
 import "./home.css";
@@ -16,13 +18,14 @@ const firstName = (me) => {
   return word ? word.charAt(0).toUpperCase() + word.slice(1) : "";
 };
 
-function scopeText(me) {
+function scopeText(me, t) {
   const role = me?.role;
-  if (role === "IMPLEMENTING_AGENCY") return me?.agency?.name ? `Works assigned to ${me.agency.name}` : "Works assigned to your agency";
-  if (role === "PLATFORM_ADMIN") return "All users and settings (project details are metadata only)";
+  if (role === "IMPLEMENTING_AGENCY") return me?.agency?.name ? t("homeScopeAgencyNamed", { name: me.agency.name }) : t("homeScopeAgencyDefault");
+  if (role === "PLATFORM_ADMIN") return t("homeScopeAdmin");
   const names = (me?.jurisdictions || []).map((j) => j.name).filter(Boolean);
-  if (!names.length) return "No jurisdiction assigned yet";
-  return `${role === "MP_OFFICE" ? "Constituency" : names.length > 1 ? "Districts" : "District"}: ${names.join(", ")}`;
+  if (!names.length) return t("homeScopeNone");
+  const prefix = role === "MP_OFFICE" ? t("homeScopeConstituency") : names.length > 1 ? t("homeScopeDistricts") : t("homeScopeDistrict");
+  return `${prefix}: ${names.join(", ")}`;
 }
 
 /* ---- Attention ---------------------------------------------------------- */
@@ -43,6 +46,7 @@ function resolve(src, res) {
 }
 
 function AttentionItem({ item }) {
+  const { t } = useLang();
   const [path, params] = endpointFor(item.src);
   const res = useFetch(path, params);
   const Icon = item.icon;
@@ -54,8 +58,8 @@ function AttentionItem({ item }) {
 
   let body;
   if (value === undefined) body = <Skeleton height={20} width="70%" />;
-  else if (failed) body = <span>Unavailable right now. We could not load this count, so none is shown.</span>;
-  else if (isConfig) body = <span>Active scoring configuration: <strong className="home-num">{String(value)}</strong></span>;
+  else if (failed) body = <span>{t("homeAttentionUnavailable")}</span>;
+  else if (isConfig) body = <span>{t("homeAttentionActiveConfig")} <strong className="home-num">{String(value)}</strong></span>;
   else body = <span><strong className="home-num">{value}</strong> {item.text(value)}</span>;
 
   return (
@@ -63,7 +67,7 @@ function AttentionItem({ item }) {
       <span className="home-att-icon" aria-hidden="true">{zero ? <CheckCircle2 size={20} /> : <Icon size={20} />}</span>
       <div className="home-att-text">{body}</div>
       {failed ? (
-        <button type="button" className="btn btn-ghost btn-sm" onClick={res.reload}><RefreshCw size={14} aria-hidden="true" /> Retry</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={res.reload}><RefreshCw size={14} aria-hidden="true" /> {t("commonRetry")}</button>
       ) : value !== undefined && !zero ? (
         <Link className="btn btn-sm home-att-link" to={item.link}>{item.cta}<ArrowRight size={14} aria-hidden="true" /></Link>
       ) : null}
@@ -71,37 +75,39 @@ function AttentionItem({ item }) {
   );
 }
 
-function Attention({ role }) {
-  const items = ATTENTION[role];
+function Attention({ role, attentionMap }) {
+  const { t } = useLang();
+  const items = attentionMap[role];
   return (
-    <section className="home-sec" aria-labelledby="home-attention-h" data-testid="home-attention">
-      <h2 id="home-attention-h">What needs your attention</h2>
-      <p className="home-sub">Counts come from live records in your scope. If a count cannot load, it says so instead of guessing.</p>
+    <section className="home-sec home-card" aria-labelledby="home-attention-h" data-testid="home-attention">
+      <h2 id="home-attention-h">{t("homeAttentionHeading")}</h2>
+      <p className="home-sub">{t("homeAttentionSub")}</p>
       {items ? <ul className="home-att-list">{items.map((it) => <AttentionItem key={it.key} item={it} />)}</ul>
-        : <p className="home-empty">Nothing is set up for your account yet. Ask a Platform Administrator to assign you a role.</p>}
+        : <p className="home-empty">{t("homeAttentionEmpty")}</p>}
     </section>
   );
 }
 
 /* ---- Tasks -------------------------------------------------------------- */
-function Tasks({ can }) {
-  const tasks = TASKS.filter((t) => t.perm.every((p) => can(p)));
+function Tasks({ can, taskList }) {
+  const { t } = useLang();
+  const tasks = taskList.filter((item) => item.perm.every((p) => can(p)));
   return (
-    <section className="home-sec" aria-labelledby="home-tasks-h" data-testid="home-tasks">
-      <h2 id="home-tasks-h">Start a task</h2>
-      <p className="home-sub">Only tasks your role allows are shown.</p>
-      {tasks.length === 0 ? <p className="home-empty">No tasks are available for your account yet.</p> : (
+    <section className="home-sec home-card" aria-labelledby="home-tasks-h" data-testid="home-tasks">
+      <h2 id="home-tasks-h">{t("homeTasksHeading")}</h2>
+      <p className="home-sub">{t("homeTasksSub")}</p>
+      {tasks.length === 0 ? <p className="home-empty">{t("homeTasksEmpty")}</p> : (
         <ul className="home-tasks">
-          {tasks.map((t) => {
-            const Icon = t.icon;
+          {tasks.map((item) => {
+            const Icon = item.icon;
             return (
-              <li key={t.id}>
-                <Link to={t.to} className="home-task" data-testid={`home-task-${t.id}`}>
+              <li key={item.id}>
+                <Link to={item.to} className="home-task" data-testid={`home-task-${item.id}`}>
                   <span className="home-task-icon" aria-hidden="true"><Icon size={22} /></span>
                   <span className="home-task-body">
-                    <span className="home-task-title">{t.title}</span>
-                    <span className="home-task-does">{t.does}</span>
-                    <span className="home-task-steps"><Clock size={12} aria-hidden="true" /> {t.steps}</span>
+                    <span className="home-task-title">{item.title}</span>
+                    <span className="home-task-does">{item.does}</span>
+                    <span className="home-task-steps"><Clock size={12} aria-hidden="true" /> {item.steps}</span>
                   </span>
                   <ArrowRight size={18} className="home-task-go" aria-hidden="true" />
                 </Link>
@@ -115,37 +121,41 @@ function Tasks({ can }) {
 }
 
 /* ---- How it works -------------------------------------------------------- */
-function Loop({ role }) {
-  const cfg = ROLE_STEPS[role];
+function Loop({ role, loopSteps, roleSteps }) {
+  const { t } = useLang();
+  const cfg = roleSteps[role];
   const mine = new Set(cfg?.steps || []);
   return (
-    <section className="home-sec" aria-labelledby="home-loop-h" data-testid="home-loop">
-      <h2 id="home-loop-h">How it works</h2>
+    <section className="home-sec home-card" aria-labelledby="home-loop-h" data-testid="home-loop">
+      <h2 id="home-loop-h">{t("homeLoopHeading")}</h2>
       <ol className="home-loop">
-        {LOOP.map((s, i) => (
-          <li key={s.label} className={mine.has(i) ? "mine" : ""} aria-current={mine.has(i) ? "step" : undefined}>
+        {loopSteps.map((s, i) => (
+          <li key={i} className={mine.has(i) ? "mine" : ""} aria-current={mine.has(i) ? "step" : undefined}>
             <span className="home-loop-dot" aria-hidden="true">{i + 1}</span>
-            <span className="home-loop-label">{s.label}{mine.has(i) && <span className="home-you"> (your step)</span>}</span>
+            <span className="home-loop-label">{s.label}{mine.has(i) && <span className="home-you"> {t("homeYourStep")}</span>}</span>
             <span className="home-loop-desc">{s.desc}</span>
           </li>
         ))}
       </ol>
-      {cfg && <p className="home-sub">{cfg.note}</p>}
-      <p className="home-sub"><a href="/help#scoring">How scores work</a></p>
+      <div className="home-loop-foot">
+        {cfg && <p className="home-sub">{cfg.note}</p>}
+        <p className="home-sub"><a href="/help#scoring">{t("homeHowScoresWork")}</a></p>
+      </div>
     </section>
   );
 }
 
 /* ---- Recent + checklist + tips ------------------------------------------ */
 function Recent() {
+  const { t } = useLang();
   const [rows, setRows] = useState(() => getRecent());
   return (
     <section className="home-sec home-card" aria-labelledby="home-recent-h" data-testid="home-recent">
       <div className="home-card-head">
-        <h2 id="home-recent-h">Recently viewed</h2>
-        {rows.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { clearRecent(); setRows([]); }}>Clear</button>}
+        <h2 id="home-recent-h">{t("homeRecentHeading")}</h2>
+        {rows.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { clearRecent(); setRows([]); }}>{t("commonClear")}</button>}
       </div>
-      {rows.length === 0 ? <p className="home-empty">Projects you open will appear here, on this device only.</p> : (
+      {rows.length === 0 ? <p className="home-empty">{t("homeRecentEmpty")}</p> : (
         <ul className="home-recent">
           {rows.map((r) => (
             <li key={r.id}>
@@ -161,8 +171,9 @@ function Recent() {
   );
 }
 
-function Checklist({ role }) {
-  const items = CHECKLISTS[role] || [];
+function Checklist({ role, checklists }) {
+  const { t } = useLang();
+  const items = checklists[role] || [];
   const key = `mplads.home.checklist.v1.${role}`;
   const [st, setSt] = useState(() => {
     try { return JSON.parse(window.localStorage.getItem(key) || "{}"); } catch { return {}; }
@@ -175,21 +186,21 @@ function Checklist({ role }) {
   if (st.dismissed) {
     return (
       <section className="home-sec home-card" aria-labelledby="home-check-h" data-testid="home-checklist">
-        <h2 id="home-check-h">Getting started</h2>
-        <p className="home-empty">Checklist hidden. <button type="button" className="home-linkbtn" onClick={() => setSt({ ...st, dismissed: false })}>Show it again</button></p>
+        <h2 id="home-check-h">{t("homeChecklistHeading")}</h2>
+        <p className="home-empty">{t("homeChecklistHidden")} <button type="button" className="home-linkbtn" onClick={() => setSt({ ...st, dismissed: false })}>{t("homeShowChecklistAgain")}</button></p>
       </section>
     );
   }
   return (
     <section className="home-sec home-card" aria-labelledby="home-check-h" data-testid="home-checklist">
       <div className="home-card-head">
-        <h2 id="home-check-h">Getting started</h2>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSt({ ...st, dismissed: true })} aria-label="Dismiss getting started checklist"><X size={14} aria-hidden="true" /> Dismiss</button>
+        <h2 id="home-check-h">{t("homeChecklistHeading")}</h2>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSt({ ...st, dismissed: true })} aria-label={t("homeChecklistDismissAria")}><X size={14} aria-hidden="true" /> {t("commonDismiss")}</button>
       </div>
-      <p className="home-sub" aria-live="polite">{done} of {items.length} done</p>
+      <p className="home-sub" aria-live="polite">{t("homeChecklistProgress", { done, total: items.length })}</p>
       <ul className="home-check">
         {items.map((label, i) => (
-          <li key={label}>
+          <li key={i}>
             <label>
               <input type="checkbox" checked={Boolean(st.done?.[i])} onChange={(e) => setSt({ ...st, done: { ...(st.done || {}), [i]: e.target.checked } })} />
               <span>{label}</span>
@@ -202,12 +213,13 @@ function Checklist({ role }) {
 }
 
 function Tips() {
+  const { t } = useLang();
   return (
     <section className="home-sec home-card" aria-labelledby="home-tips-h" data-testid="home-tips">
-      <h2 id="home-tips-h">Keyboard shortcuts</h2>
+      <h2 id="home-tips-h">{t("homeTipsHeading")}</h2>
       <ul className="home-tips">
-        <li><Keyboard size={16} aria-hidden="true" /><span><kbd>Ctrl</kbd> + <kbd>K</kbd> opens quick search where the top bar offers it.</span></li>
-        <li><Keyboard size={16} aria-hidden="true" /><span><kbd>Tab</kbd> moves between links; the first Tab on any page offers Skip to content.</span></li>
+        <li><Keyboard size={16} aria-hidden="true" /><span><kbd>Ctrl</kbd> + <kbd>K</kbd> {t("homeTipCtrlK")}</span></li>
+        <li><Keyboard size={16} aria-hidden="true" /><span><kbd>Tab</kbd> {t("homeTipTab")}</span></li>
       </ul>
     </section>
   );
@@ -217,15 +229,17 @@ function Tips() {
 export default function HomePage() {
   const { me, loading, error } = useMe() || {};
   const can = useCan();
+  const { lang, t } = useLang();
+  const cfg = useMemo(() => getHomeConfig(lang), [lang]);
   const role = me?.role;
-  const today = useMemo(() => new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }), []);
+  const today = useMemo(() => new Date().toLocaleDateString(lang === "hi" ? "hi-IN" : "en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }), [lang]);
 
-  useEffect(() => { document.title = "Home | MPLADS Risk Intelligence"; }, []);
+  useEffect(() => { document.title = t("homeDocTitle"); }, [t]);
 
   if (loading || !me) {
     return (
       <div className="home" aria-busy="true" data-testid="home-loading">
-        {error ? <p className="home-empty" role="alert">We could not load your profile. Reload the page to try again.</p> : (
+        {error ? <p className="home-empty" role="alert">{t("homeLoadingError")}</p> : (
           <>
             <Skeleton height={190} />
             <Skeleton height={260} />
@@ -241,33 +255,34 @@ export default function HomePage() {
     <div className="home" data-testid="home-page">
       <section className="home-hero" aria-labelledby="home-h1" data-testid="home-welcome">
         <p className="home-date">{today}</p>
-        <h1 id="home-h1">Namaste{name ? `, ${name}` : ""}</h1>
+        <h1 id="home-h1">{t("homeNamaste")}{name ? `, ${name}` : ""}</h1>
         <p className="home-role">
-          <span className="home-chip">{ROLE_LABELS[role] || "No role yet"}</span>
-          <span className="home-scope">{scopeText(me)}</span>
+          <span className="home-chip">{labelRole(role, lang)}</span>
+          <span className="home-scope">{scopeText(me, t)}</span>
         </p>
         <p className="home-lead">
-          {ROLE_SCOPE_COPY[role] || "Your account has no role yet, so no project data is shown."} This platform helps spot unusual patterns in MPLADS works so people can look at them sooner.
+          {cfg.roleScopeCopy[role] || t("homeLeadFallback")} {t("homeLeadSuffix")}
         </p>
-        <p className="home-guard"><ShieldCheck size={18} aria-hidden="true" /><span>It is decision support. A risk signal is a prompt for human verification, not a finding.</span></p>
-        <p className="home-synth"><Info size={14} aria-hidden="true" /> Everything here is synthetic demonstration data.</p>
+        <p className="home-guard"><ShieldCheck size={18} aria-hidden="true" /><span>{t("homeGuard")}</span></p>
+        <p className="home-synth"><Info size={14} aria-hidden="true" /> {t("homeSynth")}</p>
       </section>
 
       <GuidedDemo />
 
       <div className="home-cols">
         <div className="home-main">
-          <Attention role={role} />
-          <Tasks can={can} />
-          <Loop role={role} />
+          <Attention role={role} attentionMap={cfg.attention} />
+          <Tasks can={can} taskList={cfg.tasks} />
         </div>
-        <aside className="home-side" aria-label="Your workspace">
-          <Checklist role={role} />
+        <aside className="home-side" aria-label={t("homeYourWorkspace")}>
+          <Checklist role={role} checklists={cfg.checklists} />
           <Recent />
           <Tips />
-          <p className="home-help"><Compass size={14} aria-hidden="true" /> <a href="/help">Help and guidance</a></p>
+          <p className="home-help"><Compass size={14} aria-hidden="true" /> <a href="/help">{t("homeHelpLink")}</a></p>
         </aside>
       </div>
+
+      <Loop role={role} loopSteps={cfg.loop} roleSteps={cfg.roleSteps} />
     </div>
   );
 }

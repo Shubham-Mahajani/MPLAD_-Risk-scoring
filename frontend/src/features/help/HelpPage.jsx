@@ -181,7 +181,7 @@ export default function HelpPage() {
   const st = c.start, sc = c.scoring, ra = c.rai, ro = c.roles, da = c.data, sk = c.shortcuts, ac = c.accessibility;
 
   return (
-    <div className="page hc" data-testid="help-page" lang="en">
+    <div className="page hc" data-testid="help-page" lang={lang}>
       <header className="hc-hero">
         <p className="kicker">{c.ui.pageKicker}</p>
         <h1>{c.ui.pageTitle}</h1>

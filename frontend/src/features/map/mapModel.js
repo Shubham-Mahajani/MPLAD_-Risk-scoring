@@ -1,10 +1,21 @@
 // Pure helpers for the schematic district map. No geography: tiles are laid out from the district list.
+import { getLang, tr } from "../../app/lang";
+
 export const METRICS = [
   { id: "priority", label: "Review priority (HIGH+CRITICAL share)", short: "Review priority" },
   { id: "projects", label: "Projects", short: "Projects" },
   { id: "sanctioned", label: "Sanctioned amount", short: "Sanctioned" },
   { id: "coverage", label: "Data coverage", short: "Coverage" },
 ];
+
+export function getMetrics(lang = getLang()) {
+  return [
+    { id: "priority", label: tr("mapMetricPriority", null, lang), short: tr("mapMetricPriorityShort", null, lang) },
+    { id: "projects", label: tr("mapMetricProjects", null, lang), short: tr("mapMetricProjects", null, lang) },
+    { id: "sanctioned", label: tr("mapMetricSanctioned", null, lang), short: tr("mapMetricSanctionedShort", null, lang) },
+    { id: "coverage", label: tr("mapMetricCoverage", null, lang), short: tr("mapMetricCoverageShort", null, lang) },
+  ];
+}
 
 const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
@@ -31,7 +42,7 @@ export function metricValue(row, metric) {
   return row.coverage;
 }
 
-export const pct = (v) => (v == null ? "unavailable" : `${Math.round(v * 100)}%`);
+export const pct = (v, lang = getLang()) => (v == null ? tr("commonUnavailable", null, lang).toLowerCase() : `${Math.round(v * 100)}%`);
 
 export function columnsFor(count) {
   if (count <= 3) return Math.max(1, count);
@@ -48,8 +59,12 @@ export function levelOf(value, max) {
   return Math.min(5, Math.max(1, Math.ceil((value / max) * 5)));
 }
 
-export function tileLabel(r) {
-  const cov = r.coverage == null ? "coverage unavailable" : `coverage ${pct(r.coverage)}`;
-  const hc = r.hasBands ? `${r.hc} high or critical review item${r.hc === 1 ? "" : "s"}` : "review priority not available for your role";
-  return `${r.name}: ${r.total} project${r.total === 1 ? "" : "s"}, ${hc}, ${cov}${r.smallN ? ", small sample" : ""}`;
+export function tileLabel(r, lang = getLang()) {
+  const cov = r.coverage == null ? tr("mapTileCoverageUnavailable", null, lang) : tr("mapTileCoveragePct", { pct: pct(r.coverage, lang) }, lang);
+  const hc = r.hasBands
+    ? tr("mapTileHighCrit", { n: r.hc, unit: tr(r.hc === 1 ? "mapTileItemSingle" : "mapTileItemPlural", null, lang) }, lang)
+    : tr("mapTileNoRoleData", null, lang);
+  const projCount = tr("mapProjectCount", { n: r.total, unit: tr(r.total === 1 ? "mapProjectSingle" : "mapProjectPlural", null, lang) }, lang);
+  const smallNote = r.smallN ? tr("mapTileSmallSampleNote", null, lang) : "";
+  return `${r.name}: ${projCount}, ${hc}, ${cov}${smallNote}`;
 }

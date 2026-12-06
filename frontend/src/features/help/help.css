@@ -34,8 +34,9 @@
 .hc-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); margin: var(--sp-4) 0; }
 .hc-two .card { margin: 0; }
 .hc-callout { margin: var(--sp-3) 0; max-width: 78ch; }
-.hc-links { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-3); }
-.hc-links a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 var(--sp-3); border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface); text-decoration: none; font-weight: 600; }
+.hc-links { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--sp-2); }
+.hc-links a { display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-height: 44px; padding: 6px var(--sp-3); border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface); text-decoration: none; font-weight: 600; }
+
 .hc-links a:hover { background: var(--accent-soft); }
 
 /* flow diagram (CSS, ordered list = text alternative) */

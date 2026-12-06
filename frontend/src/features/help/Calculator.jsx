@@ -1,6 +1,8 @@
 import { useId, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { Badge, RiskBadge } from "../../shared/ui";
+import { useLang } from "../../app/lang";
+import { labelRiskBand } from "../../shared/constants";
 
 /* Illustrative, client-side only. Mirrors backend scoring/composite.py:
    score = sum(w*s)/sum(available w); coverage = available w / all w. */
@@ -10,6 +12,7 @@ const bandFor = (s) => (s >= 75 ? "CRITICAL" : s >= 50 ? "HIGH" : s >= 25 ? "MED
 const r2 = (n) => Math.round(n * 100) / 100;
 
 export default function Calculator({ t, detectors }) {
+  const { lang, t: trUi } = useLang();
   const uid = useId();
   const [weights, setWeights] = useState(detectors.map((d) => d.weight));
   const [scores, setScores] = useState(EXAMPLE.scores);
@@ -28,9 +31,10 @@ export default function Calculator({ t, detectors }) {
   const insufficient = composite === null || coverage * 100 < minCov;
   const band = insufficient ? "NOT_ASSESSED" : bandFor(composite);
   const covPct = Math.round(coverage * 100);
+  const naText = trUi("sbShortUnavailable");
 
   const parts = detectors.map((d, i) => (avail[i]
-    ? `${weights[i]} x ${scores[i]} = ${r2(weights[i] * scores[i])}` : null));
+    ? `${weights[i]} × ${scores[i]} = ${r2(weights[i] * scores[i])}` : null));
   const working = parts.some(Boolean)
     ? `(${parts.filter(Boolean).join(" + ")}) / ${availW} = ${composite}` : t.noneAvailable;
 
@@ -55,7 +59,7 @@ export default function Calculator({ t, detectors }) {
                 </div>
                 <label htmlFor={`${id}-s`} className="hc-range">
                   <span>{t.scoreLabel(d.name)}</span>
-                  <output htmlFor={`${id}-s`}>{avail[i] ? scores[i] : "n/a"}</output>
+                  <output htmlFor={`${id}-s`}>{avail[i] ? scores[i] : naText}</output>
                 </label>
                 <input id={`${id}-s`} type="range" min="0" max="100" step="1" value={scores[i]} disabled={!avail[i]}
                   onChange={(e) => set(setScores, i, Number(e.target.value))} />
@@ -78,7 +82,7 @@ export default function Calculator({ t, detectors }) {
         <div className="hc-calc-out" aria-labelledby={`${uid}-res`}>
           <h4 id={`${uid}-res`}>{t.resultTitle}</h4>
           <dl>
-            <div><dt>{t.composite}</dt><dd className="hc-big">{composite === null ? "n/a" : composite}</dd></div>
+            <div><dt>{t.composite}</dt><dd className="hc-big">{composite === null ? naText : composite}</dd></div>
             <div><dt>{t.coverage}</dt><dd className="hc-big">{covPct}%</dd></div>
             <div><dt>{t.band}</dt><dd><RiskBadge band={band} /></dd></div>
           </dl>
@@ -89,7 +93,7 @@ export default function Calculator({ t, detectors }) {
           {total !== 100 && total > 0 && <p className="hint">{t.weightsNote(total)}</p>}
           <p className="hc-working"><Badge tone="muted">{t.working}</Badge> <code>{working}</code></p>
           <p className="sr-only" role="status">
-            {t.live(composite === null ? "n/a" : composite, covPct, band.replace("_", " ").toLowerCase())}
+            {t.live(composite === null ? naText : composite, covPct, labelRiskBand(band, lang).toLowerCase())}
           </p>
         </div>
       </div>
