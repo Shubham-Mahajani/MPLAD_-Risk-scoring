@@ -4,7 +4,7 @@ import requests
 from fastapi import Depends
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core import config
 from app.core.db import get_db
@@ -55,7 +55,7 @@ def _first_sign_in(db: Session, provider_user_id: str) -> User:
         db.commit()
     except IntegrityError:
         db.rollback()
-        user = db.scalar(select(User).where(User.auth_provider_user_id == provider_user_id))
+        user = _load_user_by_provider_id(db, provider_user_id)
     return user
 
 
@@ -67,8 +67,13 @@ def _promote_if_bootstrap_admin(db: Session, user: User) -> None:
         db.commit()
 
 
+def _load_user_by_provider_id(db: Session, provider_user_id: str) -> User | None:
+    return db.scalars(select(User).options(joinedload(User.jurisdictions), joinedload(User.agency)).where(User.auth_provider_user_id == provider_user_id)).unique().one_or_none()
+
+
 def current_user(identity: dict = Depends(require_user), db: Session = Depends(get_db)) -> User:
-    user = db.scalar(select(User).where(User.auth_provider_user_id == identity["user_id"]))
+    user = _load_user_by_provider_id(db, identity["user_id"])
+
     if user is None:
         user = _first_sign_in(db, identity["user_id"])
     elif user.role is None:

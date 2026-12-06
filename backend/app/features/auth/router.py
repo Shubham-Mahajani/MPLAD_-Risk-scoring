@@ -1,3 +1,5 @@
+from datetime import timezone
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -15,8 +17,13 @@ router = APIRouter(tags=["auth"])
 
 @router.get("/auth/me")
 def get_me(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    user.last_login_at = utcnow()
-    db.commit()
+    now = utcnow()
+    last = user.last_login_at
+    if last is not None and last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    if last is None or (now - last).total_seconds() > 300:
+        user.last_login_at = now
+        db.commit()
     return ok(service.me(user))
 
 
