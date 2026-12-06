@@ -207,7 +207,7 @@ export default function MapPage() {
   const panelRef = useRef(null);
   const select = (id) => {
     setSelectedId(id);
-    if (window.matchMedia?.("(max-width: 900px)").matches) setTimeout(() => panelRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }), 0);
+    if (window.matchMedia?.("(max-width: 900px)").matches) setTimeout(() => panelRef.current?.scrollIntoView({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 0);
   };
   useEffect(() => { if (selectedId && rows.length && !rows.some((r) => r.id === selectedId)) setSelectedId(null); }, [rows, selectedId]);
   const forbidden = error?.status === 403;
@@ -252,7 +252,7 @@ export default function MapPage() {
                   <p className="map-note" data-testid="map-schematic-note"><Info size={13} aria-hidden="true" /> {t("mapSchematicNote")}</p>
                 </div>
               </Card>
-              <aside className="map-panel" ref={panelRef} aria-label={t("mapSelectedDistrictAria")} aria-live="polite">
+              <aside className="map-panel" ref={panelRef} aria-label={t("mapSelectedDistrictAria")}>
                 {selected ? <DetailPanel key={selected.id} r={selected} canRisk={canRisk} rank={rank} count={rows.length} overallShare={overallShare} />
                   : (
                     <div className="map-detail">

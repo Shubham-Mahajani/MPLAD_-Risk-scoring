@@ -71,7 +71,7 @@ export default function GuidedDemo() {
     return (
       <p className="gd-closed" data-testid="guided-demo-closed">
         <PlayCircle size={16} aria-hidden="true" /> {t("gdHiddenMsg")}{" "}
-        <button type="button" className="home-linkbtn" onClick={() => setSt({ ...st, dismissed: false })} data-testid="guided-demo-show">{t("gdShowBtn")}</button>
+        <button type="button" className="home-linkbtn" onClick={() => { setSt({ ...st, dismissed: false }); requestAnimationFrame(() => document.querySelector('[data-testid="guided-demo-dismiss"]')?.focus()); }} data-testid="guided-demo-show">{t("gdShowBtn")}</button>
       </p>
     );
   }
@@ -82,7 +82,7 @@ export default function GuidedDemo() {
           <p className="kicker">{t("gdKicker")}</p>
           <h2 id="gd-h">{t("gdHeading", { n: mine.length })}</h2>
         </div>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSt({ ...st, dismissed: true })} aria-label={t("gdDismissAria")} data-testid="guided-demo-dismiss"><X size={14} aria-hidden="true" /> {t("commonDismiss")}</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setSt({ ...st, dismissed: true }); requestAnimationFrame(() => document.querySelector('[data-testid="guided-demo-show"]')?.focus()); }} aria-label={t("gdDismissAria")} data-testid="guided-demo-dismiss"><X size={14} aria-hidden="true" /> {t("commonDismiss")}</button>
       </div>
       <p className="home-sub" aria-live="polite">{t("gdSub", { done, total: mine.length })}</p>
       <ol className="gd-steps">
@@ -93,7 +93,7 @@ export default function GuidedDemo() {
               <strong>{s.title}</strong>
               <span>{s.body}</span>
             </div>
-            <Link className="btn btn-sm gd-go" to={s.to} onClick={() => mark(s.id)}>{s.cta}<ArrowRight size={14} aria-hidden="true" /></Link>
+            <Link className="btn btn-sm btn-equal gd-go" to={s.to} onClick={() => mark(s.id)}>{s.cta}<ArrowRight size={14} aria-hidden="true" /></Link>
           </li>
         ))}
       </ol>
