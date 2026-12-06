@@ -1,5 +1,6 @@
 // Pure helpers for rendering risk assessments and detector results (shapes from backend detectors/*.py).
-import { DETECTORS, RISK_BAND_LABELS } from "./constants";
+import { getLang, tr } from "../app/lang";
+import { getDetectorInfo, labelRiskBand } from "./constants";
 import { formatINR, formatKm, formatNumber, formatPercent, formatScore, toNumber } from "./format";
 
 const row = (label, value, note) => ({ label, value: value ?? "-", note: note || null });
@@ -20,8 +21,8 @@ export function bandTone(band) {
   }
 }
 
-export function bandLabel(band) {
-  return RISK_BAND_LABELS[band] || band || "-";
+export function bandLabel(band, lang = getLang()) {
+  return labelRiskBand(band, lang);
 }
 
 /** Assessment below minimum coverage that still carries a (partial) score. */
@@ -37,94 +38,96 @@ export function isPartialScore(assessment) {
 export const PARTIAL_SCORE_LABEL = "Partial (below min coverage)";
 
 /** One-line score text: "42.5", "42.5 - Partial (below min coverage)" or "Unavailable". */
-export function scoreText(assessment) {
+export function scoreText(assessment, lang = getLang()) {
   const a = assessment || {};
-  if (a.overall_risk_score === null || a.overall_risk_score === undefined) return "Unavailable";
+  if (a.overall_risk_score === null || a.overall_risk_score === undefined) return tr("commonUnavailable", null, lang);
   const s = formatScore(a.overall_risk_score);
-  return isPartialScore(a) ? `${s} - ${PARTIAL_SCORE_LABEL}` : s;
+  return isPartialScore(a) ? `${s} - ${tr("riskPartialScore", null, lang)}` : s;
 }
 
-export function detectorLabel(type) {
-  return DETECTORS[type]?.label || type || "-";
+export function detectorLabel(type, lang = getLang()) {
+  return getDetectorInfo(type, lang)?.label || type || "-";
 }
 
-const TIER_TEXT = {
-  1: "Tier 1: reference benchmark",
-  2: "Tier 2: same-district peers",
-  3: "Tier 3: regional (state) peers, lower confidence",
-};
+function tierText(tier, lang) {
+  if (tier === 1) return tr("riskTier1", null, lang);
+  if (tier === 2) return tr("riskTier2", null, lang);
+  if (tier === 3) return tr("riskTier3", null, lang);
+  return tr("commonUnknown", null, lang);
+}
 
-function costRows(m, c) {
-  const rows = [row("Basis", TIER_TEXT[m.tier] || "Unknown", c.tier_label || null)];
-  rows.push(row("Project unit cost", formatINR(m.unit_cost, { full: true })));
+function costRows(m, c, lang) {
+  const rows = [row(tr("riskFieldBasis", null, lang), tierText(m.tier, lang), c.tier_label || null)];
+  rows.push(row(tr("riskFieldUnitCost", null, lang), formatINR(m.unit_cost, { full: true, lang })));
   if (m.tier === 1) {
-    rows.push(row("Benchmark rate", formatINR(m.benchmark_rate, { full: true }), c.benchmark_source));
-    rows.push(row("Ratio to benchmark", `${formatNumber(m.ratio, 2)}×`));
-    if (c.benchmark_match) rows.push(row("Benchmark match level", String(c.benchmark_match).replace(/_/g, " ").toLowerCase()));
-    if (c.benchmark_reference_code) rows.push(row("Reference code", c.benchmark_reference_code));
-    if (c.benchmark_synthetic) rows.push(row("Benchmark data", "Synthetic demo data", "Not an official Schedule of Rates."));
+    rows.push(row(tr("riskFieldBenchmarkRate", null, lang), formatINR(m.benchmark_rate, { full: true, lang }), c.benchmark_source));
+    rows.push(row(tr("riskFieldRatioToBenchmark", null, lang), `${formatNumber(m.ratio, 2)}×`));
+    if (c.benchmark_match) rows.push(row(tr("riskFieldBenchmarkMatchLevel", null, lang), String(c.benchmark_match).replace(/_/g, " ").toLowerCase()));
+    if (c.benchmark_reference_code) rows.push(row(tr("riskFieldReferenceCode", null, lang), c.benchmark_reference_code));
+    if (c.benchmark_synthetic) rows.push(row(tr("riskFieldBenchmarkData", null, lang), tr("riskBenchmarkSyntheticVal", null, lang), tr("riskBenchmarkSyntheticNote", null, lang)));
   } else {
-    rows.push(row("Peer count", formatNumber(m.peer_count, 0), c.min_peers ? `At least ${c.min_peers} required` : null));
-    rows.push(row("Peer Q1", formatINR(m.peer_q1, { full: true })));
-    rows.push(row("Peer median", formatINR(m.peer_median, { full: true })));
-    rows.push(row("Peer Q3", formatINR(m.peer_q3, { full: true })));
-    rows.push(row("Upper threshold", formatINR(m.upper_threshold, { full: true }), c.iqr_k ? `Q3 + ${c.iqr_k} × IQR` : null));
+    rows.push(row(tr("riskFieldPeerCount", null, lang), formatNumber(m.peer_count, 0), c.min_peers ? tr("riskAtLeastRequired", { n: c.min_peers }, lang) : null));
+    rows.push(row(tr("riskFieldPeerQ1", null, lang), formatINR(m.peer_q1, { full: true, lang })));
+    rows.push(row(tr("riskFieldPeerMedian", null, lang), formatINR(m.peer_median, { full: true, lang })));
+    rows.push(row(tr("riskFieldPeerQ3", null, lang), formatINR(m.peer_q3, { full: true, lang })));
+    rows.push(row(tr("riskFieldUpperThreshold", null, lang), formatINR(m.upper_threshold, { full: true, lang }), c.iqr_k ? `Q3 + ${c.iqr_k} × IQR` : null));
     if (c.specification_matched !== undefined) {
-      rows.push(row("Specification matched", c.specification_matched ? "Yes" : "No", "Otherwise matched on category and unit only."));
+      rows.push(row(tr("riskFieldSpecMatched", null, lang), c.specification_matched ? tr("commonYes", null, lang) : tr("commonNo", null, lang), tr("riskSpecMatchedNote", null, lang)));
     }
     const idx = c.price_index;
     if (m.index_ratio !== null && m.index_ratio !== undefined) {
       rows.push(
         row(
-          "Price-index adjustment",
+          tr("riskFieldPriceIndexAdj", null, lang),
           `×${formatNumber(m.index_ratio, 3)}`,
-          idx?.index_name ? `${idx.index_name} to ${idx.target_period}; ${idx.peers_adjusted} of ${idx.peers_total} peers adjusted` : null
+          idx?.index_name ? tr("riskPriceIndexNote", { name: idx.index_name, period: idx.target_period, adj: idx.peers_adjusted, total: idx.peers_total }, lang) : null
         )
       );
     } else {
-      rows.push(row("Price-index adjustment", "Not applied", idx?.reason || null));
+      rows.push(row(tr("riskFieldPriceIndexAdj", null, lang), tr("riskNotApplied", null, lang), idx?.reason || null));
     }
   }
   return rows;
 }
 
-function paymentRows(m, c) {
+function paymentRows(m, c, lang) {
   return [
-    row("Cumulative payments", formatINR(m.cumulative_payments, { full: true })),
-    row("Paid vs sanctioned", formatPercent(m.payment_ratio)),
-    row("Reported physical progress", formatPercent(m.physical_progress_ratio), c.progress_used ? `${String(c.progress_used).toLowerCase()} progress` : null),
-    row("Gap (payment ahead of progress)", formatPercent(m.gap, { digits: 1 }), c.gap_tolerance !== undefined ? `Tolerance ${formatPercent(c.gap_tolerance)}, full score at ${formatPercent(c.gap_full_score)}` : null),
-    ...(c.progress_date ? [row("Progress date", c.progress_date)] : []),
+    row(tr("riskFieldCumPayments", null, lang), formatINR(m.cumulative_payments, { full: true, lang })),
+    row(tr("riskFieldPaidVsSanctioned", null, lang), formatPercent(m.payment_ratio)),
+    row(tr("riskFieldReportedProgress", null, lang), formatPercent(m.physical_progress_ratio), c.progress_used ? tr("riskProgressUsedNote", { val: String(c.progress_used).toLowerCase() }, lang) : null),
+    row(tr("riskFieldGap", null, lang), formatPercent(m.gap, { digits: 1 }), c.gap_tolerance !== undefined ? tr("riskGapToleranceNote", { tol: formatPercent(c.gap_tolerance), full: formatPercent(c.gap_full_score) }, lang) : null),
+    ...(c.progress_date ? [row(tr("riskFieldProgressDate", null, lang), c.progress_date)] : []),
   ];
 }
 
-const SUB_LABELS = { text: "Text similarity", geo: "Location proximity", scope: "Scope similarity", time: "Date overlap" };
+const SUB_KEYS = { text: "riskSubText", geo: "riskSubGeo", scope: "riskSubScope", time: "riskSubTime" };
 
-function duplicateRows(m, c) {
+function duplicateRows(m, c, lang) {
   const w = c.weights || {};
   const rows = [
-    row("Closest project", m.matched_source_project_id || m.matched_project_id || "-"),
-    row("Combined similarity", formatPercent(m.candidate_score)),
+    row(tr("riskFieldClosestProject", null, lang), m.matched_source_project_id || m.matched_project_id || "-"),
+    row(tr("riskFieldCombinedSimilarity", null, lang), formatPercent(m.candidate_score)),
   ];
   ["text", "geo", "scope", "time"].forEach((k) => {
+    const lbl = tr(SUB_KEYS[k], null, lang);
     const v = m[`${k}_score`];
-    if (v !== undefined) rows.push(row(SUB_LABELS[k], formatPercent(v), w[k] !== undefined ? `Weight ${w[k]}` : null));
-    else rows.push(row(SUB_LABELS[k], "Unavailable", "Missing data; excluded from the comparison."));
+    if (v !== undefined) rows.push(row(lbl, formatPercent(v), w[k] !== undefined ? tr("riskWeightNote", { w: w[k] }, lang) : null));
+    else rows.push(row(lbl, tr("commonUnavailable", null, lang), tr("riskMissingExcluded", null, lang)));
   });
-  rows.push(row("Distance", m.distance_km === null || m.distance_km === undefined ? "Unknown" : formatKm(m.distance_km), c.radius_km ? `Search radius ${formatKm(c.radius_km, 1)}` : null));
-  if (c.candidates_compared !== undefined) rows.push(row("Projects compared", formatNumber(c.candidates_compared, 0), c.cohort));
-  if (c.far_apart_capped) rows.push(row("Cap applied", "Yes", "Similar description but far apart; score capped."));
+  rows.push(row(tr("riskFieldDistance", null, lang), m.distance_km === null || m.distance_km === undefined ? tr("commonUnknown", null, lang) : formatKm(m.distance_km, 2, lang), c.radius_km ? tr("riskSearchRadiusNote", { km: formatKm(c.radius_km, 1, lang) }, lang) : null));
+  if (c.candidates_compared !== undefined) rows.push(row(tr("riskFieldProjectsCompared", null, lang), formatNumber(c.candidates_compared, 0), c.cohort));
+  if (c.far_apart_capped) rows.push(row(tr("riskFieldCapApplied", null, lang), tr("commonYes", null, lang), tr("riskCapNote", null, lang)));
   return rows;
 }
 
-function concentrationRows(m, c) {
+function concentrationRows(m, c, lang) {
   return [
-    row("Contractor share of payment value", formatPercent(m.contractor_value_share)),
-    row("Contractor share of projects", formatPercent(m.contractor_project_share)),
-    row("HHI", formatNumber(m.hhi, 3), "Herfindahl-Hirschman index, 0 to 1; higher means more concentrated."),
-    row("HHI (normalised)", formatNumber(m.hhi_normalised, 3)),
-    row("Contractors in cohort", formatNumber(m.contractors_in_cohort, 0)),
-    row("Projects in cohort", formatNumber(m.cohort_projects, 0), c.cohort_level ? String(c.cohort_level).replace(/_/g, " + ") : null),
+    row(tr("riskFieldContractorValueShare", null, lang), formatPercent(m.contractor_value_share)),
+    row(tr("riskFieldContractorProjectShare", null, lang), formatPercent(m.contractor_project_share)),
+    row(tr("riskFieldHhi", null, lang), formatNumber(m.hhi, 3), tr("riskHhiNote", null, lang)),
+    row(tr("riskFieldHhiNorm", null, lang), formatNumber(m.hhi_normalised, 3)),
+    row(tr("riskFieldContractorsInCohort", null, lang), formatNumber(m.contractors_in_cohort, 0)),
+    row(tr("riskFieldProjectsInCohort", null, lang), formatNumber(m.cohort_projects, 0), c.cohort_level ? String(c.cohort_level).replace(/_/g, " + ") : null),
   ];
 }
 
@@ -132,22 +135,22 @@ function concentrationRows(m, c) {
  * Structured rows for a detector result ({detector_type, available, raw_metric, calculation_metadata, reason}).
  * Returns [{label, value, note}]. Unavailable detectors return a single "Not available" row with the reason.
  */
-export function describeDetector(result) {
+export function describeDetector(result, lang = getLang()) {
   if (!result) return [];
   if (!result.available) {
-    return [row("Status", "Unavailable", result.reason || "Not enough data. Unavailable is not zero risk.")];
+    return [row(tr("riskFieldStatus", null, lang), tr("commonUnavailable", null, lang), result.reason || tr("riskDefaultUnavailableNote", null, lang))];
   }
   const m = result.raw_metric || {};
   const c = result.calculation_metadata || {};
   switch (result.detector_type) {
     case "COST_OUTLIER":
-      return costRows(m, c);
+      return costRows(m, c, lang);
     case "PAYMENT_PROGRESS_GAP":
-      return paymentRows(m, c);
+      return paymentRows(m, c, lang);
     case "DUPLICATE_SCOPE":
-      return duplicateRows(m, c);
+      return duplicateRows(m, c, lang);
     case "CONTRACTOR_CONCENTRATION":
-      return concentrationRows(m, c);
+      return concentrationRows(m, c, lang);
     default:
       return Object.entries(m).map(([k, v]) => row(k.replace(/_/g, " "), String(v)));
   }

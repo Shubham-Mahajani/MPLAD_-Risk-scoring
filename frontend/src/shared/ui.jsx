@@ -2,6 +2,8 @@ import { createContext, memo, useCallback, useContext, useEffect, useId, useLayo
 import { Link } from "react-router-dom";
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, Info, Loader2, Lock, OctagonAlert, X } from "lucide-react";
 import { formatINRCompact, formatINRFull } from "./format";
+import { getLang, tr, useLang } from "../app/lang";
+import { labelProjectStatus, labelRiskBand } from "./constants";
 import "./ds.css";
 
 export { AppFooter, BrandMark, SkylineFooter } from "./Footer";
@@ -9,26 +11,28 @@ export { AppFooter, BrandMark, SkylineFooter } from "./Footer";
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function MoneyImpl({ value, testId }) {
-  if (value === null || value === undefined) return <span className="muted" data-testid={testId}>Not recorded</span>;
+  const { t } = useLang();
+  if (value === null || value === undefined) return <span className="muted" data-testid={testId}>{t("commonNotRecorded")}</span>;
   return <span className="num" data-testid={testId}>{money.format(String(value))}</span>;
 }
 
 /** KPI-friendly money: "₹4.65 Cr" with the full value in title + aria-label. Missing -> "Not recorded" (never zero). */
 function MoneyCompactImpl({ value, digits = 2, testId }) {
-  if (value === null || value === undefined || value === "") return <span className="muted" data-testid={testId}>Not recorded</span>;
+  const { lang, t } = useLang();
+  if (value === null || value === undefined || value === "") return <span className="muted" data-testid={testId}>{t("commonNotRecorded")}</span>;
   const full = formatINRFull(value);
-  return <abbr className="money-compact num" title={full} aria-label={full} data-testid={testId}>{formatINRCompact(value, { digits })}</abbr>;
+  return <abbr className="money-compact num" title={full} aria-label={full} data-testid={testId}>{formatINRCompact(value, { digits, lang })}</abbr>;
 }
 
 export function formatDate(v) {
   if (!v) return "—";
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? v : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? v : d.toLocaleDateString(getLang() === "hi" ? "hi-IN" : "en-IN", { day: "2-digit", month: "short", year: "numeric" });
 }
 
 export function formatDateTime(v) {
   if (!v) return "—";
-  return new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return new Date(v).toLocaleString(getLang() === "hi" ? "hi-IN" : "en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 export const humanize = (s) => (s ? String(s).replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase()) : "—");
@@ -37,25 +41,29 @@ function TagImpl({ children, tone = "neutral", testId }) {
   return <span className={`tag tag-${tone}`} data-testid={testId}>{children}</span>;
 }
 
-export function Spinner({ label = "Loading" }) {
-  return <div className="spinner" data-testid="loading-indicator"><Loader2 size={16} className="spin" /> {label}…</div>;
+export function Spinner({ label }) {
+  const { t } = useLang();
+  return <div className="spinner" data-testid="loading-indicator"><Loader2 size={16} className="spin" /> {label ?? t("commonLoading")}…</div>;
 }
 
-export function NoAccess({ title = "This page isn't available for your role", allowed, children, error, testId = "no-access" }) {
+
+export function NoAccess({ title, allowed, children, error, testId = "no-access" }) {
+  const { t } = useLang();
+  const heading = title ?? t("commonNoAccessDefaultTitle");
   return (
-    <div className="no-access" role="region" aria-label={title} data-testid={testId}>
+    <div className="no-access" role="region" aria-label={heading} data-testid={testId}>
       <span className="no-access-icon"><Lock size={26} aria-hidden="true" /></span>
-      <h2 className="no-access-title">{title}</h2>
-      {allowed && <p className="no-access-who">Available to: <strong>{allowed}</strong>.</p>}
-      <p className="muted">{children || "You can still use the parts of the workspace made for your role. Nothing is wrong with your account."}</p>
+      <h2 className="no-access-title">{heading}</h2>
+      {allowed && <p className="no-access-who">{t("commonNoAccessAvailableTo")} <strong>{allowed}</strong>.</p>}
+      <p className="muted">{children || t("commonNoAccessDefaultBody")}</p>
       <div className="no-access-actions">
-        <Link className="btn btn-primary" to="/home" data-testid="no-access-home">Go to Home</Link>
-        <Link className="btn btn-ghost" to="/help#roles" data-testid="no-access-help">What can my role do?</Link>
+        <Link className="btn btn-primary" to="/home" data-testid="no-access-home">{t("commonNoAccessGoHome")}</Link>
+        <Link className="btn btn-ghost" to="/help#roles" data-testid="no-access-help">{t("commonNoAccessRoleQuestion")}</Link>
       </div>
       {error && (
         <details className="no-access-tech">
-          <summary>Technical details</summary>
-          <div className="mono small">{error.code}{error.message ? ` - ${error.message}` : ""}{error.requestId ? ` (request ${error.requestId})` : ""}</div>
+          <summary>{t("commonNoAccessTechDetails")}</summary>
+          <div className="mono small">{error.code}{error.message ? ` - ${error.message}` : ""}{error.requestId ? ` (${t("commonRequestLower")} ${error.requestId})` : ""}</div>
         </details>
       )}
     </div>
@@ -71,7 +79,7 @@ export function ErrorNote({ error, testId = "error-note" }) {
       {error.details?.length > 0 && (
         <ul>{error.details.map((d, i) => <li key={i}>{d.field ? `${d.field}: ` : ""}{d.message}</li>)}</ul>
       )}
-      {error.requestId && <div className="mono small muted">Request {error.requestId}</div>}
+      {error.requestId && <div className="mono small muted">{tr("commonRequest")} {error.requestId}</div>}
     </div>
   );
 }
@@ -99,13 +107,14 @@ export function PageHeader({ kicker, title, children }) {
 }
 
 function PagerImpl({ meta, onPage }) {
+  const { t } = useLang();
   if (!meta) return null;
   const pages = Math.max(1, Math.ceil(meta.total / meta.page_size));
   return (
     <div className="pager" data-testid="pager">
-      <span className="muted">{meta.total} records · page {meta.page} of {pages}</span>
-      <button className="btn btn-ghost" disabled={meta.page <= 1} onClick={() => onPage(meta.page - 1)} data-testid="pager-prev">Previous</button>
-      <button className="btn btn-ghost" disabled={meta.page >= pages} onClick={() => onPage(meta.page + 1)} data-testid="pager-next">Next</button>
+      <span className="muted">{t("commonPagerSummary", { total: meta.total, page: meta.page, pages })}</span>
+      <button className="btn btn-ghost" disabled={meta.page <= 1} onClick={() => onPage(meta.page - 1)} data-testid="pager-prev">{t("commonPrevious")}</button>
+      <button className="btn btn-ghost" disabled={meta.page >= pages} onClick={() => onPage(meta.page + 1)} data-testid="pager-next">{t("commonNext")}</button>
     </div>
   );
 }
@@ -164,19 +173,24 @@ function BadgeImpl({ children, tone = "neutral", testId }) {
 
 const BAND_LABELS = { INSUFFICIENT_DATA: "Insufficient data", NOT_ASSESSED: "Not assessed" };
 function RiskBadgeImpl({ band, testId }) {
+  const { lang, t } = useLang();
   const key = String(band || "NOT_ASSESSED").toUpperCase();
   return (
-    <span className={`badge risk-badge risk-${key.toLowerCase()}`} data-testid={testId} title="Risk signal band (requires human verification)">
-      {BAND_LABELS[key] || humanize(key)}
+    <span className={`badge risk-badge risk-${key.toLowerCase()}`} data-testid={testId} title={t("commonRiskBadgeTitle")}>
+      {labelRiskBand(key, lang)}
     </span>
   );
 }
 
 const STATUS_TONES = { ACTIVE: "ok", APPROVED: "ok", COMPLETED: "ok", CONFIRMED: "ok", CLOSED: "info", OPEN: "info", PENDING: "warn", DRAFT: "neutral", PREVIEWED: "info", REJECTED: "error", FAILED: "error", FLAGGED: "warn" };
 function StatusPillImpl({ status, tone, children, testId }) {
-  const t = tone || STATUS_TONES[String(status || "").toUpperCase()] || "neutral";
-  return <span className={cx("status-pill", `tone-${t}`)} data-testid={testId}>{children || humanize(status)}</span>;
+  const { lang, t } = useLang();
+  const key = String(status || "").toUpperCase();
+  const stTone = tone || STATUS_TONES[key] || "neutral";
+  const label = t(`pill${key}`) !== `pill${key}` ? t(`pill${key}`) : labelProjectStatus(key, lang) !== key ? labelProjectStatus(key, lang) : humanize(status);
+  return <span className={cx("status-pill", `tone-${stTone}`)} data-testid={testId}>{children || label}</span>;
 }
+
 
 /**
  * DataTable props (all optional, backward compatible):
@@ -185,6 +199,7 @@ function StatusPillImpl({ status, tone, children, testId }) {
  *  columns: [{ width, min, max, nowrap, align }] per column index (width hints)
  */
 export function DataTable({ children, tall = false, sticky = false, caption, compact = false, className, testId, responsive = "cards", density, densityToggle = false, columns }) {
+  const { t } = useLang();
   const [localDensity, setLocalDensity] = useState(compact ? "compact" : "comfortable");
   const dens = density || (densityToggle ? localDensity : compact ? "compact" : "comfortable");
   const ref = useRef(null);
@@ -218,15 +233,15 @@ export function DataTable({ children, tall = false, sticky = false, caption, com
     <>
       {densityToggle && !density && (
         <div className="table-tools">
-          <span className="muted small">Row density</span>
-          <div className="density" role="group" aria-label="Row density">
+          <span className="muted small">{t("commonRowDensity")}</span>
+          <div className="density" role="group" aria-label={t("commonRowDensity")}>
             {["comfortable", "compact"].map((d) => (
-              <button key={d} type="button" aria-pressed={dens === d} onClick={() => setLocalDensity(d)}>{d === "compact" ? "Compact" : "Comfortable"}</button>
+              <button key={d} type="button" aria-pressed={dens === d} onClick={() => setLocalDensity(d)}>{d === "compact" ? t("commonCompact") : t("commonComfortable")}</button>
             ))}
           </div>
         </div>
       )}
-      <div ref={ref} className={cx("table-wrap", tall && "tall", sticky && "sticky", responsive === "cards" && "cards")} data-testid={testId} tabIndex={0} role="region" aria-label={caption || "Data table"}>
+      <div ref={ref} className={cx("table-wrap", tall && "tall", sticky && "sticky", responsive === "cards" && "cards")} data-testid={testId} tabIndex={0} role="region" aria-label={caption || t("commonDataTable")}>
         <table className={cx("table", dens === "compact" && "compact", className)}>
           {caption && <caption className="sr-only">{caption}</caption>}
           {children}
@@ -238,6 +253,7 @@ export function DataTable({ children, tall = false, sticky = false, caption, com
 
 /** Numbered pagination: {page, pageSize, total, onPage, onPageSize?, sizes?}. */
 export function Pagination({ page, pageSize, total, onPage, onPageSize, sizes = [10, 25, 50], testId = "pagination" }) {
+  const { t } = useLang();
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const nums = [];
   for (let i = 1; i <= pages; i += 1) if (i === 1 || i === pages || Math.abs(i - page) <= 1) nums.push(i);
@@ -245,20 +261,20 @@ export function Pagination({ page, pageSize, total, onPage, onPageSize, sizes = 
   nums.forEach((n, i) => { if (i && n - nums[i - 1] > 1) items.push(`gap-${n}`); items.push(n); });
   const from = total ? (page - 1) * pageSize + 1 : 0;
   return (
-    <nav className="pager" aria-label="Pagination" data-testid={testId}>
-      <span className="muted" aria-live="polite">{from}-{Math.min(total, page * pageSize)} of {total}</span>
+    <nav className="pager" aria-label={t("commonPagination")} data-testid={testId}>
+      <span className="muted" aria-live="polite">{t("commonRangeSummary", { from, to: Math.min(total, page * pageSize), total })}</span>
       {onPageSize && (
-        <label className="pager-size">Rows
+        <label className="pager-size">{t("commonRows")}
           <select value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))}>{sizes.map((n) => <option key={n} value={n}>{n}</option>)}</select>
         </label>
       )}
-      <button type="button" className="btn btn-ghost btn-sm" disabled={page <= 1} onClick={() => onPage(page - 1)} data-testid={`${testId}-prev`}>Previous</button>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={page <= 1} onClick={() => onPage(page - 1)} data-testid={`${testId}-prev`}>{t("commonPrevious")}</button>
       <span className="pager-pages">
         {items.map((n) => (typeof n === "string"
           ? <span key={n} className="pager-gap" aria-hidden="true">…</span>
-          : <button key={n} type="button" className="pager-page" aria-current={n === page ? "page" : undefined} aria-label={`Page ${n}`} onClick={() => onPage(n)}>{n}</button>))}
+          : <button key={n} type="button" className="pager-page" aria-current={n === page ? "page" : undefined} aria-label={t("commonPageN", { n })} onClick={() => onPage(n)}>{n}</button>))}
       </span>
-      <button type="button" className="btn btn-ghost btn-sm" disabled={page >= pages} onClick={() => onPage(page + 1)} data-testid={`${testId}-next`}>Next</button>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={page >= pages} onClick={() => onPage(page + 1)} data-testid={`${testId}-next`}>{t("commonNext")}</button>
     </nav>
   );
 }
@@ -302,9 +318,10 @@ export function Hint({ children }) {
 }
 
 function SkeletonImpl({ lines = 3, height = 14, width = "100%", testId = "skeleton" }) {
+  const { t } = useLang();
   return (
     <div className="skeleton-stack" aria-busy="true" aria-live="polite" data-testid={testId}>
-      <span className="sr-only">Loading</span>
+      <span className="sr-only">{t("commonLoading")}</span>
       {Array.from({ length: lines }).map((_, i) => (
         <span key={i} className="skeleton" style={{ height, width: i === lines - 1 && lines > 1 ? "62%" : width }} />
       ))}
@@ -313,18 +330,20 @@ function SkeletonImpl({ lines = 3, height = 14, width = "100%", testId = "skelet
 }
 
 function ProgressBarImpl({ value = 0, max = 100, tone = "accent", label, showValue = true }) {
+  const { t } = useLang();
   const pct = Math.max(0, Math.min(100, max ? (value / max) * 100 : 0));
   return (
     <div className={cx("progress", `tone-${tone}`)}>
       {(label || showValue) && <div className="progress-head"><span>{label}</span>{showValue && <span className="num">{Math.round(pct)}%</span>}</div>}
-      <div className="progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label={label || "Progress"}>
+      <div className="progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label={label || t("commonProgress")}>
         <div className="progress-fill" style={{ width: `${pct}%` }} />
       </div>
     </div>
   );
 }
 
-export function Tabs({ tabs, value, onChange, label = "Sections", testId }) {
+export function Tabs({ tabs, value, onChange, label, testId }) {
+  const { t } = useLang();
   const onKey = (e, i) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     e.preventDefault();
@@ -333,7 +352,7 @@ export function Tabs({ tabs, value, onChange, label = "Sections", testId }) {
     document.getElementById(`tab-${tabs[n].id}`)?.focus();
   };
   return (
-    <div className="tabs" role="tablist" aria-label={label} data-testid={testId}>
+    <div className="tabs" role="tablist" aria-label={label ?? t("commonSections")} data-testid={testId}>
       {tabs.map((t, i) => (
         <button key={t.id} id={`tab-${t.id}`} role="tab" type="button" className="tab" aria-selected={value === t.id}
           tabIndex={value === t.id ? 0 : -1} onClick={() => onChange(t.id)} onKeyDown={(e) => onKey(e, i)} data-testid={t.testId || `tab-${t.id}`}>
@@ -345,8 +364,10 @@ export function Tabs({ tabs, value, onChange, label = "Sections", testId }) {
 }
 
 export function Stepper({ steps, current = 0 }) {
+  const { t } = useLang();
   return (
-    <ol className="stepper" aria-label="Progress">
+    <ol className="stepper" aria-label={t("commonProgress")}>
+
       {steps.map((s, i) => {
         const st = i < current ? "done" : i === current ? "current" : "todo";
         const item = typeof s === "string" ? { label: s } : s;
@@ -377,8 +398,10 @@ export function Timeline({ items }) {
 }
 
 export function Breadcrumbs({ items }) {
+  const { t } = useLang();
   return (
-    <nav className="breadcrumbs" aria-label="Breadcrumb" data-testid="breadcrumbs">
+    <nav className="breadcrumbs" aria-label={t("commonBreadcrumb")} data-testid="breadcrumbs">
+
       <ol>
         {items.map((it, i) => {
           const last = i === items.length - 1;
@@ -435,6 +458,7 @@ function useDialog(open, onClose, ref) {
 }
 
 function DialogShell({ open, onClose, title, children, footer, size, testId, drawer }) {
+  const { t } = useLang();
   const ref = useRef(null);
   const titleId = useId();
   useDialog(open, onClose, ref);
@@ -444,7 +468,7 @@ function DialogShell({ open, onClose, title, children, footer, size, testId, dra
       <div ref={ref} className={cx(drawer ? "drawer" : "modal", size)} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} data-testid={testId}>
         <div className="modal-head">
           <h2 className="modal-title" id={titleId}>{title}</h2>
-          <IconButton icon={X} label="Close" small onClick={onClose} data-testid={testId ? `${testId}-close` : undefined} />
+          <IconButton icon={X} label={t("close")} small onClick={onClose} data-testid={testId ? `${testId}-close` : undefined} />
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
@@ -456,13 +480,14 @@ function DialogShell({ open, onClose, title, children, footer, size, testId, dra
 export function Modal(props) { return <DialogShell {...props} />; }
 export function Drawer(props) { return <DialogShell {...props} drawer />; }
 
-export function ConfirmDialog({ open, title = "Please confirm", message, confirmLabel = "Confirm", cancelLabel = "Cancel", danger = false, busy = false, onConfirm, onCancel, testId = "confirm-dialog" }) {
+export function ConfirmDialog({ open, title, message, confirmLabel, cancelLabel, danger = false, busy = false, onConfirm, onCancel, testId = "confirm-dialog" }) {
+  const { t } = useLang();
   return (
-    <Modal open={open} onClose={onCancel} title={title} size="sm" testId={testId}
+    <Modal open={open} onClose={onCancel} title={title ?? t("commonPleaseConfirm")} size="sm" testId={testId}
       footer={(
         <>
-          <button type="button" className="btn btn-ghost" onClick={onCancel} data-testid={`${testId}-cancel`}>{cancelLabel}</button>
-          <button type="button" className={cx("btn", danger ? "btn-danger" : "btn-primary")} disabled={busy} onClick={onConfirm} data-testid={`${testId}-confirm`} data-autofocus>{confirmLabel}</button>
+          <button type="button" className="btn btn-ghost" onClick={onCancel} data-testid={`${testId}-cancel`}>{cancelLabel ?? t("commonCancel")}</button>
+          <button type="button" className={cx("btn", danger ? "btn-danger" : "btn-primary")} disabled={busy} onClick={onConfirm} data-testid={`${testId}-confirm`} data-autofocus>{confirmLabel ?? t("commonConfirm")}</button>
         </>
       )}>
       <div>{message}</div>
@@ -475,6 +500,7 @@ const ToastContext = createContext(null);
 const TOAST_ICON = { ok: CheckCircle2, error: AlertTriangle, warn: AlertTriangle, info: Info };
 
 export function ToastProvider({ children }) {
+  const { t: trUi } = useLang();
   const [items, setItems] = useState([]);
   const seq = useRef(0);
   const dismiss = useCallback((id) => setItems((xs) => xs.filter((x) => x.id !== id)), []);
@@ -502,7 +528,7 @@ export function ToastProvider({ children }) {
             <div key={t.id} className={cx("toast", `tone-${t.tone}`)} role={t.tone === "error" ? "alert" : "status"} data-testid="toast">
               <Icon size={18} aria-hidden="true" />
               <div className="toast-msg">{t.title && <strong>{t.title}</strong>}{t.message}</div>
-              <button type="button" className="toast-x" aria-label="Dismiss notification" onClick={() => dismiss(t.id)}><X size={14} /></button>
+              <button type="button" className="toast-x" aria-label={trUi("commonDismissNotification")} onClick={() => dismiss(t.id)}><X size={14} /></button>
             </div>
           );
         })}
@@ -569,7 +595,8 @@ function KVRow({ label, value }) {
 }
 
 /** GOV.UK error summary. errors: [{id (field id), message}]. Focuses itself when `errors` becomes non-empty. */
-export function FormErrorSummary({ errors = [], title = "There is a problem", testId = "form-error-summary" }) {
+export function FormErrorSummary({ errors = [], title, testId = "form-error-summary" }) {
+  const { t } = useLang();
   const ref = useRef(null);
   const count = errors.length;
   useEffect(() => { if (count) ref.current?.focus(); }, [count]);
@@ -583,7 +610,7 @@ export function FormErrorSummary({ errors = [], title = "There is a problem", te
   };
   return (
     <div ref={ref} className="error-summary" role="alert" tabIndex={-1} aria-labelledby="error-summary-title" data-testid={testId}>
-      <h2 id="error-summary-title">{title}</h2>
+      <h2 id="error-summary-title">{title ?? t("commonErrorSummaryDefault")}</h2>
       <ul>{errors.map((er) => <li key={er.id}><a href={`#${er.id}`} onClick={(e) => go(e, er.id)}>{er.message}</a></li>)}</ul>
     </div>
   );
@@ -593,13 +620,15 @@ export function SkeletonCard({ lines = 3 }) {
   return <div className="skeleton-card" aria-hidden="true"><span className="skeleton" style={{ height: 12, width: "40%" }} /><span className="skeleton" style={{ height: 30, width: "60%" }} />{lines > 2 && <span className="skeleton" style={{ height: 12, width: "80%" }} />}</div>;
 }
 export function SkeletonStatGrid({ count = 4 }) {
-  return <div className="skeleton-grid" aria-busy="true"><span className="sr-only">Loading</span>{Array.from({ length: count }).map((_, i) => <SkeletonCard key={i} />)}</div>;
+  const { t } = useLang();
+  return <div className="skeleton-grid" aria-busy="true"><span className="sr-only">{t("commonLoading")}</span>{Array.from({ length: count }).map((_, i) => <SkeletonCard key={i} />)}</div>;
 }
 export function SkeletonTable({ rows = 6, cols = 5 }) {
+  const { t } = useLang();
   const tpl = { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` };
   return (
     <div className="skeleton-table" aria-busy="true" data-testid="skeleton-table">
-      <span className="sr-only">Loading</span>
+      <span className="sr-only">{t("commonLoading")}</span>
       {Array.from({ length: rows }).map((_, r) => (
         <div key={r} className="skeleton-row" style={tpl}>{Array.from({ length: cols }).map((__, c) => <span key={c} className="skeleton" style={{ height: 14, width: c === 0 ? "70%" : "90%" }} />)}</div>
       ))}
@@ -726,7 +755,8 @@ function normaliseOptions(options, children) {
  * Same props as <Select> (options, children <option>, placeholder, value, onChange(e) with e.target.value/name, disabled, id, name,
  * aria-*, data-testid on the trigger) plus: size "sm"|"md", clearable, searchable (default: auto when > 8 options), emptyText.
  */
-export function Combobox({ options, children, placeholder, value, onChange, disabled, id, name, size = "md", clearable = false, searchable, emptyText = "No matches", className, "data-testid": testId, ...aria }) {
+export function Combobox({ options, children, placeholder, value, onChange, disabled, id, name, size = "md", clearable = false, searchable, emptyText, className, "data-testid": testId, ...aria }) {
+  const { t } = useLang();
   const uid = useId();
   const all = useMemo(() => {
     const base = normaliseOptions(options, children);
@@ -807,10 +837,10 @@ export function Combobox({ options, children, placeholder, value, onChange, disa
       <button ref={trigger} type="button" id={id} className="cbx-trigger" disabled={disabled} aria-haspopup="listbox" data-testid={testId}
         {...(canSearch ? { "aria-expanded": open } : comboProps)} {...aria}
         onClick={() => (open ? doClose() : doOpen())} onKeyDown={onKey}>
-        <span className={cx("cbx-value", showPlaceholder && "placeholder")}>{showPlaceholder ? (placeholder ?? "Select…") : cur.label}</span>
+        <span className={cx("cbx-value", showPlaceholder && "placeholder")}>{showPlaceholder ? (placeholder ?? t("commonSelect")) : cur.label}</span>
         <span className="cbx-icons">
           {clearable && !showPlaceholder && !disabled && (
-            <span role="button" tabIndex={-1} className="cbx-clear" aria-label="Clear selection" onClick={(e) => { e.stopPropagation(); emit(""); }}><X size={14} aria-hidden="true" /></span>
+            <span role="button" tabIndex={-1} className="cbx-clear" aria-label={t("commonClearSelection")} onClick={(e) => { e.stopPropagation(); emit(""); }}><X size={14} aria-hidden="true" /></span>
           )}
           <ChevronDown size={16} className="cbx-chev" aria-hidden="true" />
         </span>
@@ -820,7 +850,7 @@ export function Combobox({ options, children, placeholder, value, onChange, disa
         <div className={cx("cbx-pop", up && "up")}>
           {canSearch && (
             <div className="cbx-search">
-              <input ref={search} type="text" value={q} placeholder="Search…" aria-label="Filter options" autoComplete="off" onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey} {...comboProps} />
+              <input ref={search} type="text" value={q} placeholder={t("commonSearchDots")} aria-label={t("commonFilterOptions")} autoComplete="off" onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey} {...comboProps} />
             </div>
           )}
           <ul ref={listRef} id={listId} role="listbox" className="cbx-list" aria-label={aria["aria-label"]}>
@@ -831,7 +861,7 @@ export function Combobox({ options, children, placeholder, value, onChange, disa
                 {String(o.value) === String(value ?? "") && <Check size={16} aria-hidden="true" />}
               </li>
             ))}
-            {!shown.length && <li className="cbx-empty" role="presentation">{emptyText}</li>}
+            {!shown.length && <li className="cbx-empty" role="presentation">{emptyText ?? t("noResults")}</li>}
           </ul>
         </div>
       )}
@@ -855,5 +885,6 @@ export const Empty = memo(EmptyImpl);
 
 /** Thin indeterminate bar at the top of the viewport; shown while a list revalidates with previous data still visible. */
 export function TopProgress({ active }) {
-  return active ? <div className="top-progress" role="progressbar" aria-label="Updating" data-testid="top-progress"><span /></div> : null;
+  const { t } = useLang();
+  return active ? <div className="top-progress" role="progressbar" aria-label={t("commonUpdating")} data-testid="top-progress"><span /></div> : null;
 }

@@ -5,8 +5,9 @@ import "./shell.css";
 /* Brand mark, hand-built monument skyline and application footer. No external assets. */
 
 export function BrandMark({ size = 40 }) {
+  const { t } = useLang();
   return (
-    <svg width={size} height={size} viewBox="0 0 48 48" role="img" aria-label="MPLADS Risk Intelligence mark" className="brand-mark">
+    <svg width={size} height={size} viewBox="0 0 48 48" role="img" aria-label={t("appTitle")} className="brand-mark">
       <circle cx="24" cy="24" r="23" fill="#8f3a2c" />
       <circle cx="24" cy="24" r="20.5" fill="none" stroke="#f3d9c9" strokeWidth="1" opacity="0.6" />
       {/* gateway arch */}
@@ -151,38 +152,38 @@ export function AppFooter() {
         <div className="sf-brand">
           <BrandMark size={40} />
           <div>
-            <div className="sf-name">MPLADS Risk Intelligence</div>
+            <div className="sf-name">{t("appTitle")}</div>
             <div className="sf-sub">{t("brandSub")}</div>
             <p className="sf-guard">{t("footerGuard")}</p>
           </div>
         </div>
         <nav className="sf-cols" aria-label={t("footerNav")}>
           <div className="sf-col">
-            <h2>Platform</h2>
+            <h2>{t("footerPlatformHeading")}</h2>
             <ul>
               <li><Link to="/home">{t("home")}</Link></li>
               <li><Link to="/help">{t("help")}</Link></li>
-              <li><Link to="/help#scoring">How scoring works</Link></li>
+              <li><Link to="/help#scoring">{t("footerHowScoringWorks")}</Link></li>
             </ul>
           </div>
           <div className="sf-col">
-            <h2>Guardrails</h2>
+            <h2>{t("footerGuardrailsHeading")}</h2>
             <ul>
-              <li><Link to="/help#responsible-ai">Responsible AI</Link></li>
-              <li><Link to="/help#scoring">Risk signals, not verdicts</Link></li>
+              <li><Link to="/help#responsible-ai">{t("footerResponsibleAi")}</Link></li>
+              <li><Link to="/help#scoring">{t("footerSignalsNotVerdicts")}</Link></li>
             </ul>
           </div>
           <div className="sf-col">
             <h2>{t("roles")}</h2>
             <ul>
-              <li><button type="button" onClick={fire("mplads:roles")}>Who can see what</button></li>
-              <li><Link to="/help#roles">Role guide</Link></li>
+              <li><button type="button" onClick={fire("mplads:roles")}>{t("footerWhoCanSeeWhat")}</button></li>
+              <li><Link to="/help#roles">{t("footerRoleGuide")}</Link></li>
             </ul>
           </div>
           <div className="sf-col">
-            <h2>Accessibility</h2>
+            <h2>{t("footerAccessHeading")}</h2>
             <ul>
-              <li><Link to="/help#accessibility">Accessibility statement</Link></li>
+              <li><Link to="/help#accessibility">{t("footerAccessibilityStatement")}</Link></li>
               <li><button type="button" onClick={fire("mplads:shortcuts")}>{t("shortcuts")}</button></li>
             </ul>
           </div>
@@ -190,8 +191,8 @@ export function AppFooter() {
       </div>
       <div className="sf-skyline"><SkylineFooter /></div>
       <div className="sf-base">
-        <span><strong>MPLADS Risk Intelligence</strong> &middot; {t("footerNote")}</span>
-        <span>&copy; {new Date().getFullYear()} MPLADS Risk Intelligence. {t("rights")}</span>
+        <span><strong>{t("appTitle")}</strong> &middot; {t("footerNote")}</span>
+        <span>&copy; {new Date().getFullYear()} {t("appTitle")}. {t("rights")}</span>
       </div>
     </footer>
   );
