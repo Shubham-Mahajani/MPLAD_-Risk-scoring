@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { tr, useLang } from "../../app/lang";
 
-const inr = (v) => (v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? "unavailable"
+const inr = (v) => (v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? tr("commonUnavailable").toLowerCase()
   : `₹${Number(v).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`);
 
 /** Measure an element's width (px) so SVG text is drawn at true size on every viewport. */
@@ -27,6 +28,7 @@ export function useWidth(fallback = 320) {
  * Exposes role="img" with <title>/<desc>, and the same values as visible text below.
  */
 export default function PeerStrip({ m, testId = "cost-range-bar" }) {
+  const { t } = useLang();
   const uid = useId().replace(/:/g, "");
   const [ref, W] = useWidth();
   const tier1 = Number(m.tier) === 1;
@@ -43,10 +45,11 @@ export default function PeerStrip({ m, testId = "cost-range-bar" }) {
   const x = (v) => L + ((v - min) / (max - min)) * (W - L - R);
   const anchor = (px) => (px < 70 ? "start" : px > W - 70 ? "end" : "middle");
 
-  const title = tier1 ? "Unit cost compared with benchmark rate" : "Unit cost compared with peer projects";
+  const title = tier1 ? t("psTitleBench") : t("psTitlePeer");
+  const posText = unit > thr ? t("psPosAboveThr") : unit > q3 ? t("psPosAboveQ3") : t("psPosWithin");
   const desc = tier1
-    ? `Project unit cost ${inr(unit)} against labelled benchmark rate ${inr(bench)}.`
-    : `Project unit cost ${inr(unit)}. Peer range: lower quartile ${inr(q1)}, median ${inr(med)}, upper quartile ${inr(q3)}. Upper threshold ${inr(thr)}.${unit > thr ? " The project is above the upper threshold." : unit > q3 ? " The project is above the upper quartile." : " The project is within or below the upper quartile."}`;
+    ? t("psDescBench", { unit: inr(unit), bench: inr(bench) })
+    : t("psDescPeer", { unit: inr(unit), q1: inr(q1), med: inr(med), q3: inr(q3), thr: inr(thr), pos: posText });
 
   return (
     <figure className="peerstrip" data-testid={testId} ref={ref}>
@@ -59,23 +62,23 @@ export default function PeerStrip({ m, testId = "cost-range-bar" }) {
             <rect x={x(q1)} y={midY - boxH / 2} width={Math.max(2, x(q3) - x(q1))} height={boxH} rx="3" className="ps-box" />
             <line x1={x(med)} x2={x(med)} y1={midY - boxH / 2} y2={midY + boxH / 2} className="ps-median" />
             <line x1={x(thr)} x2={x(thr)} y1={midY - boxH / 2 - 4} y2={midY + boxH / 2 + 4} className="ps-thr" />
-            <text x={x(thr)} y={H - 6} textAnchor={anchor(x(thr))} className="ps-label">Upper threshold</text>
-            <text x={x(med)} y={midY + boxH / 2 + 18} textAnchor={Math.abs(x(med) - x(thr)) < 90 ? "end" : "middle"} className="ps-label">Peer median</text>
+            <text x={x(thr)} y={H - 6} textAnchor={anchor(x(thr))} className="ps-label">{t("psUpperThr")}</text>
+            <text x={x(med)} y={midY + boxH / 2 + 18} textAnchor={Math.abs(x(med) - x(thr)) < 90 ? "end" : "middle"} className="ps-label">{t("psPeerMedian")}</text>
           </>
         )}
         {tier1 && (
           <>
             <line x1={x(bench)} x2={x(bench)} y1={midY - boxH / 2 - 4} y2={midY + boxH / 2 + 4} className="ps-thr" />
-            <text x={x(bench)} y={H - 6} textAnchor={anchor(x(bench))} className="ps-label">Benchmark rate</text>
+            <text x={x(bench)} y={H - 6} textAnchor={anchor(x(bench))} className="ps-label">{t("psBenchRate")}</text>
           </>
         )}
         <path d={`M${x(unit)} ${midY - 12} l8 12 l-8 12 l-8 -12 z`} className="ps-marker" />
-        <text x={x(unit)} y={midY - 20} textAnchor={anchor(x(unit))} className="ps-label ps-strong">This project {inr(unit)}</text>
+        <text x={x(unit)} y={midY - 20} textAnchor={anchor(x(unit))} className="ps-label ps-strong">{t("psThisProject", { val: inr(unit) })}</text>
       </svg>
       <figcaption className="small muted">
         {tier1
-          ? <>Benchmark rate {inr(bench)} · this project {inr(unit)}</>
-          : <>Peer Q1 {inr(q1)} · median {inr(med)} · Q3 {inr(q3)} · upper threshold {inr(thr)} · this project {inr(unit)}</>}
+          ? t("psCapBench", { bench: inr(bench), unit: inr(unit) })
+          : t("psCapPeer", { q1: inr(q1), med: inr(med), q3: inr(q3), thr: inr(thr), unit: inr(unit) })}
       </figcaption>
     </figure>
   );

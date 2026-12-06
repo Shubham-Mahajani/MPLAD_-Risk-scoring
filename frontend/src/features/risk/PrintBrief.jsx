@@ -2,9 +2,10 @@ import { createPortal } from "react-dom";
 import { Printer } from "lucide-react";
 import { useFetch } from "../../shared/hooks";
 import { describeDetector } from "../../shared/riskUtils";
-import { formatDateTime, humanize } from "../../shared/ui";
+import { formatDateTime } from "../../shared/ui";
 import { formatINRFull, formatScore } from "../../shared/format";
-import { DETECTORS } from "../../shared/constants";
+import { getDetectorInfo, labelConfidence, labelProjectStatus, labelReviewPriority, labelRiskBand } from "../../shared/constants";
+import { useLang } from "../../app/lang";
 import { explainSentence } from "./ScoreBreakdown";
 import "./print.css";
 
@@ -15,6 +16,7 @@ const pct = (v) => (v == null ? "-" : `${Math.round(Number(v) * 100)}%`);
  * Props: a (latest assessment), project. Fetches assessment history itself (cached) for the history list.
  */
 export default function PrintBrief({ a, project }) {
+  const { lang, t } = useLang();
   const projectId = project?.id || a?.project_id;
   const { data: history, error } = useFetch(projectId ? `/projects/${projectId}/risk-assessments` : null, { page_size: 50 }, { enabled: !!projectId });
   if (!a) return null;
@@ -24,67 +26,72 @@ export default function PrintBrief({ a, project }) {
   const hasScore = a.overall_risk_score != null;
 
   const brief = (
-    <div className="print-only" data-testid="print-brief" lang="en">
-      <p className="pb-banner"><strong>SYNTHETIC DATA</strong> — prototype, not an official system. Nothing in this brief is a finding about any real person, project or contractor.</p>
-      <h1 className="pb-title">Case brief: risk signals for review</h1>
-      <h2 className="pb-h2">{project?.title || "Project"}</h2>
+    <div className="print-only" data-testid="print-brief" lang={lang}>
+      <p className="pb-banner"><strong>{t("pbBannerLead")}</strong>{t("pbBannerTail")}</p>
+      <h1 className="pb-title">{t("pbTitle")}</h1>
+      <h2 className="pb-h2">{project?.title || t("pbProjFallback")}</h2>
       <table className="pb-kv">
         <tbody>
-          <tr><th>Project ID</th><td>{project?.source_project_id || projectId || "-"}</td><th>District</th><td>{project?.district?.name || project?.district_name || "-"}</td></tr>
-          <tr><th>Status</th><td>{humanize(project?.project_status)}</td><th>Printed</th><td>{formatDateTime(new Date().toISOString())}</td></tr>
-          <tr><th>Sanctioned amount</th><td>{formatINRFull(project?.sanctioned_amount)}</td><th>Estimated amount</th><td>{formatINRFull(project?.estimated_amount)}</td></tr>
-          <tr><th>Payments recorded</th><td>{project?.payments ? formatINRFull(paid) : "-"}</td><th>Quantity</th><td>{project?.quantity ? `${project.quantity} ${project.unit_of_measure || ""}` : "-"}</td></tr>
+          <tr><th>{t("pbProjectId")}</th><td>{project?.source_project_id || projectId || "-"}</td><th>{t("projColDistrict")}</th><td>{project?.district?.name || project?.district_name || "-"}</td></tr>
+          <tr><th>{t("projColStatus")}</th><td>{labelProjectStatus(project?.project_status, lang)}</td><th>{t("pbPrinted")}</th><td>{formatDateTime(new Date().toISOString())}</td></tr>
+          <tr><th>{t("projFactSanctioned")}</th><td>{formatINRFull(project?.sanctioned_amount)}</td><th>{t("projFactEstimated")}</th><td>{formatINRFull(project?.estimated_amount)}</td></tr>
+          <tr><th>{t("projFactPaymentsRecorded")}</th><td>{project?.payments ? formatINRFull(paid) : "-"}</td><th>{t("projFactQuantity")}</th><td>{project?.quantity ? `${project.quantity} ${project.unit_of_measure || ""}` : "-"}</td></tr>
         </tbody>
       </table>
 
-      <h2 className="pb-h2">Review priority score</h2>
-      <p className="pb-score"><span className="pb-score-num">{hasScore ? a.overall_risk_score : "No score"}</span>{hasScore ? " / 100" : ""} · band: {humanize(a.risk_band)} · {a.review_priority}</p>
-      <p>Review priority score (0–100) — not a probability of fraud. Risk signals are potential anomalies that require verification by a human reviewer.</p>
-      <p>{explainSentence(a)}</p>
-      <p>Coverage: {pct(a.coverage_score)} of score weight had usable data · Data completeness: {pct(a.data_completeness?.score)}{a.scoring_config?.min_coverage != null ? ` · Minimum coverage for a band: ${pct(a.scoring_config.min_coverage)}` : ""}.</p>
+      <h2 className="pb-h2">{t("rpPriorityScore")}</h2>
+      <p className="pb-score">
+        <span className="pb-score-num">{hasScore ? a.overall_risk_score : t("sbNoScoreShort")}</span>{hasScore ? " / 100" : ""}
+        {t("pbBandLabel", { band: labelRiskBand(a.risk_band, lang) })} · {labelReviewPriority(a.risk_band, lang) || a.review_priority}
+      </p>
+      <p>{t("pbFormulaNote")}</p>
+      <p>{explainSentence(a, lang)}</p>
+      <p>{t("pbCovSummary", { cov: pct(a.coverage_score), comp: pct(a.data_completeness?.score), minNote: a.scoring_config?.min_coverage != null ? t("pbMinNote", { min: pct(a.scoring_config.min_coverage) }) : "" })}</p>
 
-      <h2 className="pb-h2">Checks and inputs</h2>
+      <h2 className="pb-h2">{t("pbChecksHeading")}</h2>
       {(a.detectors || []).map((d) => (
         <section key={d.detector_type} className="pb-det">
-          <h3 className="pb-h3">{DETECTORS[d.detector_type]?.label || humanize(d.detector_type)} <span className="pb-weak">weight {weights[d.detector_type] ?? "-"}%</span></h3>
+          <h3 className="pb-h3">{getDetectorInfo(d.detector_type, lang)?.label || d.detector_type} <span className="pb-weak">{t("pbDetWeight", { w: weights[d.detector_type] ?? "-" })}</span></h3>
           <p>
-            {d.available ? <>Score {formatScore(d.normalised_score)} · severity {humanize(d.severity)} · confidence {String(d.confidence).toLowerCase()}</> : <>Unavailable (not zero risk)</>}. {d.reason}
+            {d.available
+              ? t("pbDetScoreLine", { score: formatScore(d.normalised_score), sev: labelRiskBand(d.severity, lang), conf: labelConfidence(d.confidence, lang).toLowerCase() })
+              : t("pbDetUnavailLine")}. {d.reason}
           </p>
           {d.available && (
             <ul className="pb-list">
-              {describeDetector(d).map((r) => <li key={r.label}>{r.label}: {r.value}{r.note ? ` (${r.note})` : ""}</li>)}
+              {describeDetector(d, lang).map((r) => <li key={r.label}>{r.label}: {r.value}{r.note ? ` (${r.note})` : ""}</li>)}
             </ul>
           )}
-          {d.evidence_refs?.length > 0 && <p className="pb-weak">Evidence references: {d.evidence_refs.join(", ")}</p>}
+          {d.evidence_refs?.length > 0 && <p className="pb-weak">{t("pbEvidenceRefs", { refs: d.evidence_refs.join(", ") })}</p>}
         </section>
       ))}
 
-      <h2 className="pb-h2">Evidence snapshot</h2>
-      <p className="pb-mono">Input snapshot SHA-256: {a.input_snapshot_hash || "-"}</p>
-      <p>Scoring config {a.scoring_config_version} · run #{a.assessment_version} · assessed {formatDateTime(a.assessed_at)}</p>
+      <h2 className="pb-h2">{t("pbSnapshotHeading")}</h2>
+      <p className="pb-mono">{t("pbSnapshotHash", { hash: a.input_snapshot_hash || "-" })}</p>
+      <p>{t("pbConfigRunAssessed", { ver: a.scoring_config_version, run: a.assessment_version, when: formatDateTime(a.assessed_at) })}</p>
 
-      <h2 className="pb-h2">Limitations</h2>
+      <h2 className="pb-h2">{t("rpLimitations")}</h2>
       {(a.limitations || []).length > 0
         ? <ul className="pb-list">{a.limitations.map((l, i) => <li key={`${i}-${l}`}>{l}</li>)}</ul>
-        : <p>No limitations were recorded for this assessment.</p>}
-      <p>Scores do not account for site conditions, staged or advance payments, reporting lag or scope differences that are not in the data. Benchmarks here are synthetic.</p>
+        : <p>{t("pbNoLimitations")}</p>}
+      <p>{t("pbLimitationsDisclaimer")}</p>
 
-      <h2 className="pb-h2">Assessment history</h2>
-      {error ? <p>History not available to this account.</p> : hist.length === 0 ? <p>No earlier assessments.</p> : (
+      <h2 className="pb-h2">{t("pbHistoryHeading")}</h2>
+      {error ? <p>{t("pbHistoryNoAccess")}</p> : hist.length === 0 ? <p>{t("pbHistoryNone")}</p> : (
         <table className="pb-grid">
-          <thead><tr><th>Run</th><th>Band</th><th>Score</th><th>Coverage</th><th>Config</th><th>Assessed</th></tr></thead>
+          <thead><tr><th>{t("pbColRun")}</th><th>{t("pbColBand")}</th><th>{t("rqColScore")}</th><th>{t("pbColCoverage")}</th><th>{t("pbColConfig")}</th><th>{t("pbColAssessed")}</th></tr></thead>
           <tbody>
-            {hist.map((h) => <tr key={h.id}><td>v{h.assessment_version}</td><td>{humanize(h.risk_band)}</td><td>{h.overall_risk_score ?? "-"}</td><td>{pct(h.coverage_score)}</td><td>{h.scoring_config_version}</td><td>{formatDateTime(h.assessed_at)}</td></tr>)}
+            {hist.map((h) => <tr key={h.id}><td>v{h.assessment_version}</td><td>{labelRiskBand(h.risk_band, lang)}</td><td>{h.overall_risk_score ?? "-"}</td><td>{pct(h.coverage_score)}</td><td>{h.scoring_config_version}</td><td>{formatDateTime(h.assessed_at)}</td></tr>)}
           </tbody>
         </table>
       )}
 
       <section className="pb-outcome">
-        <h2 className="pb-h2">Human review outcome</h2>
-        <p>This tool does not decide. The outcome below is recorded by a human reviewer, not by the system.</p>
-        <div className="pb-box"><span>Outcome</span></div>
-        <div className="pb-box pb-box-tall"><span>Rationale</span></div>
-        <div className="pb-sign"><div className="pb-box"><span>Reviewer name and designation</span></div><div className="pb-box"><span>Date</span></div></div>
+        <h2 className="pb-h2">{t("pbOutcomeHeading")}</h2>
+        <p>{t("pbOutcomeNote")}</p>
+        <div className="pb-box"><span>{t("pbOutcomeLabel")}</span></div>
+        <div className="pb-box pb-box-tall"><span>{t("pbRationaleLabel")}</span></div>
+        <div className="pb-sign"><div className="pb-box"><span>{t("pbReviewerLabel")}</span></div><div className="pb-box"><span>{t("projColDate")}</span></div></div>
       </section>
     </div>
   );
@@ -92,7 +99,7 @@ export default function PrintBrief({ a, project }) {
   return (
     <>
       <button type="button" className="btn btn-ghost btn-sm pb-btn" onClick={() => window.print()} data-testid="print-case-brief">
-        <Printer size={14} aria-hidden="true" /> Print case brief
+        <Printer size={14} aria-hidden="true" /> {t("pbPrintBtn")}
       </button>
       {createPortal(brief, document.body)}
     </>

@@ -7,23 +7,25 @@ import {
   Badge, DataTable, Empty, ErrorNote, FilterBar, FormField, PageHeader, Pager, RiskBadge, Select, Skeleton, TopProgress, formatDateTime, humanize, useToast,
 } from "../../shared/ui";
 import { useCan } from "../../app/MeContext";
+import { useLang } from "../../app/lang";
+import { labelReviewPriority, labelRiskBand } from "../../shared/constants";
 import CoveragePips from "./CoveragePips";
 import ConfigPanel from "./ConfigPanel";
 import "./panel.css";
 import "./queue.css";
 
 const BANDS = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "NOT_ASSESSED"];
-const BAND_LABEL = { CRITICAL: "Critical", HIGH: "High", MEDIUM: "Medium", LOW: "Low", NOT_ASSESSED: "Not assessed" };
-const SIGNALS = [
-  ["COST_OUTLIER", "Cost outlier"], ["PAYMENT_PROGRESS_GAP", "Payment vs progress"],
-  ["DUPLICATE_SCOPE", "Duplicate scope"], ["CONTRACTOR_CONCENTRATION", "Contractor concentration"],
+const SIGNAL_KEYS = [
+  ["COST_OUTLIER", "rqSigCostOutlier"],
+  ["PAYMENT_PROGRESS_GAP", "rqSigPayGap"],
+  ["DUPLICATE_SCOPE", "rqSigDupScope"],
+  ["CONTRACTOR_CONCENTRATION", "rqSigConcentration"],
 ];
-const signalLabel = (t) => (SIGNALS.find(([k]) => k === t) || [])[1] || humanize(t);
 const pct = (v) => (v === null || v === undefined ? "—" : `${Math.round(Number(v) * 100)}%`);
 
-function Score({ item }) {
+function Score({ item, t }) {
   const v = item.overall_risk_score;
-  if (v === null || v === undefined) return <span className="muted small">Unavailable (low coverage)</span>;
+  if (v === null || v === undefined) return <span className="muted small">{t("rqScoreUnavailableCov")}</span>;
   const partial = item.status === "INSUFFICIENT_DATA" || item.risk_band === "NOT_ASSESSED";
   const n = Number(v);
   return (
@@ -32,12 +34,12 @@ function Score({ item }) {
         <span className="scorebar"><span className="scorebar-fill" style={{ width: `${Math.max(0, Math.min(100, n))}%` }} /></span>
         <span className="num small">{n.toFixed(1)}</span>
       </span>
-      {partial && <span className="rq-partial-label" data-testid="partial-score-label">Partial (below min coverage)</span>}
+      {partial && <span className="rq-partial-label" data-testid="partial-score-label">{t("riskPartialScore")}</span>}
     </span>
   );
 }
 
-const QueueRow = memo(function QueueRow({ item, rank, open, onToggle, onPrefetch }) {
+const QueueRow = memo(function QueueRow({ item, rank, open, onToggle, onPrefetch, signalLabel, lang, t }) {
   const p = item.project;
   const toggle = () => onToggle(item.id);
   const detailId = `queue-detail-${item.id}`;
@@ -46,7 +48,7 @@ const QueueRow = memo(function QueueRow({ item, rank, open, onToggle, onPrefetch
       <tr className="clickable" onClick={toggle} data-testid={`queue-row-${p.source_project_id}`}>
         <td className="right num">
           <button type="button" className="rq-toggle" aria-expanded={open} aria-controls={open ? detailId : undefined}
-            aria-label={`${open ? "Hide" : "Show"} detector breakdown for ${p.title}`}
+            aria-label={t("rqToggleAria", { action: t(open ? "rqHide" : "rqShow"), title: p.title })}
             onClick={(e) => { e.stopPropagation(); toggle(); }} data-testid={`queue-toggle-${p.source_project_id}`}>
             {open ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
           </button>
@@ -54,11 +56,11 @@ const QueueRow = memo(function QueueRow({ item, rank, open, onToggle, onPrefetch
         </td>
         <td>
           <Link to={`/projects/${item.project_id}`} className="row-link" onClick={(e) => e.stopPropagation()} onMouseEnter={() => onPrefetch(item.project_id)} onFocus={() => onPrefetch(item.project_id)} data-testid={`queue-project-link-${p.source_project_id}`}>{p.title}</Link>
-          <div className="small muted" title={`Assessed ${formatDateTime(item.assessed_at)}`}><span className="mono">{p.source_project_id}</span>{p.category ? ` · ${humanize(p.category)}` : ""}</div>
+          <div className="small muted" title={t("rqAssessedTitle", { when: formatDateTime(item.assessed_at) })}><span className="mono">{p.source_project_id}</span>{p.category ? ` · ${humanize(p.category)}` : ""}</div>
         </td>
         <td className="rq-c-district">{p.district_name}</td>
-        <td><RiskBadge band={item.risk_band} /><div className="small muted">{item.review_priority}</div></td>
-        <td><Score item={item} /></td>
+        <td><RiskBadge band={item.risk_band} /><div className="small muted">{labelReviewPriority(item.risk_band, lang) || item.review_priority}</div></td>
+        <td><Score item={item} t={t} /></td>
         <td><CoveragePips compact detectors={item.detectors} coverage={item.coverage_score} completeness={item.data_completeness?.score} partial={item.status === "INSUFFICIENT_DATA" || item.risk_band === "NOT_ASSESSED"} />
           <div className="small muted num">{pct(item.coverage_score)} / {pct(item.data_completeness?.score)}</div></td>
         <td>
@@ -67,7 +69,7 @@ const QueueRow = memo(function QueueRow({ item, rank, open, onToggle, onPrefetch
                 {item.triggered_signals.slice(0, 2).map((s) => <Badge key={s} tone="warn">{signalLabel(s)}</Badge>)}
                 {item.triggered_signals.length > 2 && <Badge tone="muted" testId={`more-signals-${p.source_project_id}`}>+{item.triggered_signals.length - 2}</Badge>}
               </span>
-            : <span className="muted small">None above medium</span>}
+            : <span className="muted small">{t("rqNoneAboveMedium")}</span>}
         </td>
       </tr>
       {open && (
@@ -75,14 +77,14 @@ const QueueRow = memo(function QueueRow({ item, rank, open, onToggle, onPrefetch
           <div className="rq-detail" data-testid="queue-row-detail">
             {item.detectors.map((d) => (
               <div className="rq-detail-row" key={d.detector_type} data-testid={`detector-${d.detector_type}`}>
-                <strong>{signalLabel(d.detector_type)}{item.weights?.[d.detector_type] != null ? <span className="muted small"> · weight {item.weights[d.detector_type]}%</span> : null}</strong>
-                <span>{d.available && d.normalised_score != null ? <>{Number(d.normalised_score).toFixed(1)} <span className="muted small">{humanize(d.severity)}</span></> : <Badge tone="muted">Unavailable</Badge>}</span>
+                <strong>{signalLabel(d.detector_type)}{item.weights?.[d.detector_type] != null ? <span className="muted small">{t("rqWeightPct", { w: item.weights[d.detector_type] })}</span> : null}</strong>
+                <span>{d.available && d.normalised_score != null ? <>{Number(d.normalised_score).toFixed(1)} <span className="muted small">{labelRiskBand(d.severity, lang)}</span></> : <Badge tone="muted">{t("commonUnavailable")}</Badge>}</span>
                 <span className="small">{d.reason}</span>
               </div>
             ))}
           </div>
           {item.limitations.length > 0 && <ul className="caveats small" data-testid="queue-limitations">{item.limitations.map((l, i) => <li key={`${i}-${l}`}>{l}</li>)}</ul>}
-          <p className="small muted">Risk signals for human review only; each needs verification before any conclusion.</p>
+          <p className="small muted">{t("rqRowGuardrail")}</p>
         </td></tr>
       )}
     </Fragment>
@@ -92,6 +94,7 @@ const QueueRow = memo(function QueueRow({ item, rank, open, onToggle, onPrefetch
 export default function RiskQueuePage() {
   const api = useApi();
   const can = useCan();
+  const { lang, t } = useLang();
   const toast = useToast();
   const [mobile] = useState(() => typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width: 640px)").matches);
   const [f, setF] = useUrlFilters({ band: "", district_id: "", signal: "", page: 1 });
@@ -105,6 +108,9 @@ export default function RiskQueuePage() {
   const onPrefetch = useCallback((id) => prefetch(`/projects/${id}`), [prefetch]);
   const onToggle = useCallback((id) => setOpen((o) => (o === id ? null : id)), []);
 
+  const signalOptions = useMemo(() => SIGNAL_KEYS.map(([value, k]) => ({ value, label: t(k) })), [t]);
+  const signalLabel = useCallback((sig) => (SIGNAL_KEYS.find(([k]) => k === sig) ? t(SIGNAL_KEYS.find(([k]) => k === sig)[1]) : humanize(sig)), [t]);
+
   const canView = can("risk.view");
   const canRun = can("risk.run");
   const canCfg = can("risk.view_config");
@@ -116,11 +122,6 @@ export default function RiskQueuePage() {
   const result = useMemo(() => (q.data ? { data: q.data, meta: q.meta } : null), [q.data, q.meta]);
   const error = runError || q.error;
 
-  // Band counts: one dashboard/summary call (same scope + latest-assessment rules, and already cached by the
-  // dashboard page) for CRITICAL..LOW, one tiny queue call for NOT_ASSESSED (the dashboard folds never-assessed
-  // projects into that bucket, the queue does not). Per-band queue calls are only a fallback if the summary is unavailable.
-  // Band counts come directly in meta.band_counts from /risk-queue (single round-trip).
-  // Legacy fallback only runs if a mock/older server omits meta.band_counts.
   const needLegacyCounts = canView && q.data != null && !q.meta?.band_counts;
   const dash = useFetch("/dashboard/summary", { district_id: districtId }, { enabled: needLegacyCounts });
   const fb = needLegacyCounts && !!dash.error;
@@ -137,19 +138,18 @@ export default function RiskQueuePage() {
       const rb = dash.data.risk_bands;
       return { CRITICAL: rb.CRITICAL || 0, HIGH: rb.HIGH || 0, MEDIUM: rb.MEDIUM || 0, LOW: rb.LOW || 0, NOT_ASSESSED: na };
     }
-    const t = [fbCrit, fbHigh, fbMed, fbLow].map((x) => x.meta?.total);
-    if (fb && t.every((x) => x != null)) return { CRITICAL: t[0], HIGH: t[1], MEDIUM: t[2], LOW: t[3], NOT_ASSESSED: na };
+    const tot = [fbCrit, fbHigh, fbMed, fbLow].map((x) => x.meta?.total);
+    if (fb && tot.every((x) => x != null)) return { CRITICAL: tot[0], HIGH: tot[1], MEDIUM: tot[2], LOW: tot[3], NOT_ASSESSED: na };
     return null;
   }, [q.meta, dash.data, naQ.meta, fb, fbCrit.meta, fbHigh.meta, fbMed.meta, fbLow.meta]);
 
   const run = async () => {
     setRunning(true); setRunError(null);
     try {
-      // Backend scopes the run to the caller's permitted active projects; no district parameter exists.
       const r = await api.post("/risk-assessments", {});
       const info = r.data.data;
       setRunInfo(info);
-      toast.success(`Analysis complete: ${info.assessed} projects assessed`);
+      toast.success(t("rqRunSuccess", { n: info.assessed }));
       invalidate("/risk-queue"); invalidate("/dashboard"); invalidate("/projects");
     } catch (e) {
       const err = errorMessage(e);
@@ -158,7 +158,7 @@ export default function RiskQueuePage() {
     } finally { setRunning(false); }
   };
 
-  if (!canView && !canRun) return <div className="page"><Empty title="Your role does not include the risk queue" testId="risk-forbidden" /></div>;
+  if (!canView && !canRun) return <div className="page"><Empty title={t("rqForbiddenTitle")} testId="risk-forbidden" /></div>;
 
   const rows = result ? result.data.filter((it) => !signal || it.triggered_signals.includes(signal)) : [];
   const setBand = (b) => { setF({ band: b }); setOpen(null); };
@@ -167,36 +167,36 @@ export default function RiskQueuePage() {
 
   return (
     <div className="page" data-testid="risk-queue-page">
-      <PageHeader kicker="Human review queue" title="Projects ranked by review priority">
+      <PageHeader kicker={t("rqHeaderKicker")} title={t("rqHeaderTitle")}>
         {can("risk.view_config") && (
-          <button className="btn btn-ghost" onClick={() => setCfgOpen(true)} data-testid="open-config-btn"><Settings2 size={14} /> Config &amp; benchmarks</button>
+          <button className="btn btn-ghost" onClick={() => setCfgOpen(true)} data-testid="open-config-btn"><Settings2 size={14} /> {t("rqConfigBtn")}</button>
         )}
         {canRun && (
-          <button className="btn btn-primary" onClick={run} disabled={running} data-testid="run-analysis-btn"><Play size={14} /> {running ? "Running analysis…" : "Run analysis"}</button>
+          <button className="btn btn-primary" onClick={run} disabled={running} data-testid="run-analysis-btn"><Play size={14} /> {running ? t("rqRunningBtn") : t("rqRunBtn")}</button>
         )}
       </PageHeader>
 
       {canView && (
-        <p className="notice" data-testid="queue-disclaimer">For auditor review only. Review priority ranks what to look at first; these are risk signals requiring verification, not probabilities, findings or grounds for action. Benchmarks and data are synthetic.</p>
+        <p className="notice" data-testid="queue-disclaimer">{t("rqDisclaimer")}</p>
       )}
       <div aria-live="polite">
-        {running && <p className="notice" data-testid="run-progress">Running analysis across the projects in your scope. This can take a moment.</p>}
+        {running && <p className="notice" data-testid="run-progress">{t("rqRunningNote")}</p>}
         {runInfo && !running && (
           <p className="notice ok rq-run-summary" data-testid="run-result-note">
-            Assessed {runInfo.assessed} projects with configuration {runInfo.scoring_config_version}.
+            {t("rqRunResultNote", { n: runInfo.assessed, ver: runInfo.scoring_config_version })}
           </p>
         )}
       </div>
       <ErrorNote error={error} />
       <TopProgress active={q.isValidating && !!result} />
 
-      {!canView && <Empty title="Analysis can be run, but the queue view is not part of your role" testId="queue-no-view" />}
+      {!canView && <Empty title={t("rqNoViewTitle")} testId="queue-no-view" />}
 
       {canView && (
         <>
           <div className="rq-strip" data-testid="queue-summary">
             <button type="button" className="rq-chip" aria-pressed={band === ""} onClick={() => setBand("")} data-testid="summary-all">
-              <span className="rq-chip-count">{totalAll ?? "—"}</span><span className="rq-chip-label">All assessed</span>
+              <span className="rq-chip-count">{totalAll ?? "—"}</span><span className="rq-chip-label">{t("rqAllAssessed")}</span>
             </button>
             {BANDS.map((b) => (
               <button type="button" key={b} className="rq-chip" aria-pressed={band === b} onClick={() => setBand(band === b ? "" : b)} data-testid={`summary-${b}`}>
@@ -207,47 +207,45 @@ export default function RiskQueuePage() {
           </div>
 
           <FilterBar testId="queue-filters">
-            <FormField label="Priority band">
+            <FormField label={t("rqPriorityBandFilter")}>
               {(p) => <Select {...p} value={band} onChange={(e) => setBand(e.target.value)} data-testid="queue-band-filter"
-                placeholder="All priorities" options={BANDS.map((b) => ({ value: b, label: BAND_LABEL[b] }))} />}
+                placeholder={t("rqAllPriorities")} options={BANDS.map((b) => ({ value: b, label: labelRiskBand(b, lang) }))} />}
             </FormField>
             {districts.length > 0 && (
-              <FormField label="District">
+              <FormField label={t("projDistrictFilter")}>
                 {(p) => <Select {...p} value={districtId} onChange={(e) => { setF({ district_id: e.target.value }); setOpen(null); }} data-testid="queue-district-filter"
-                  placeholder="All districts in scope" options={districts.map((d) => ({ value: d.id, label: d.name }))} />}
+                  placeholder={t("rqAllDistrictsScope")} options={districts.map((d) => ({ value: d.id, label: d.name }))} />}
               </FormField>
             )}
-            <FormField label="Signal" hint="Filters rows on this page">
+            <FormField label={t("rqSignalFilter")} hint={t("rqSignalFilterHint")}>
               {(p) => <Select {...p} value={signal} onChange={(e) => setF({ signal: e.target.value, page })} data-testid="queue-signal-filter"
-                placeholder="Any signal" options={SIGNALS.map(([value, label]) => ({ value, label }))} />}
+                placeholder={t("rqAnySignal")} options={signalOptions} />}
             </FormField>
           </FilterBar>
 
           {!result && !error && <Skeleton lines={6} height={44} testId="queue-loading" />}
           {emptyNoFilter && (
-            <Empty title="No assessments yet" testId="queue-empty">
-              {canRun
-                ? "Click Run analysis to create the first assessments for the projects in your scope."
-                : "No risk assessments are available for the projects in your scope yet. They will appear here once an analysis has been run."}
+            <Empty title={t("rqEmptyTitle")} testId="queue-empty">
+              {canRun ? t("rqEmptyCanRun") : t("rqEmptyCannotRun")}
             </Empty>
           )}
-          {result && result.meta.total === 0 && !emptyNoFilter && <Empty title="No projects match these filters" testId="queue-no-match">Try a different band or district.</Empty>}
-          {result && result.meta.total > 0 && rows.length === 0 && <Empty title="No projects on this page show that signal" testId="queue-no-signal-match">Choose another signal or move to another page.</Empty>}
+          {result && result.meta.total === 0 && !emptyNoFilter && <Empty title={t("rqNoMatchTitle")} testId="queue-no-match">{t("rqNoMatchBody")}</Empty>}
+          {result && result.meta.total > 0 && rows.length === 0 && <Empty title={t("rqNoSignalMatchTitle")} testId="queue-no-signal-match">{t("rqNoSignalMatchBody")}</Empty>}
           {rows.length > 0 && (
-            <DataTable className="rq-table" caption="Risk review queue" testId="risk-queue-table">
+            <DataTable className="rq-table" caption={t("rqTableCaption")} testId="risk-queue-table">
               <thead><tr>
-                <th className="right">#</th><th>Project</th><th>District</th><th>Band / priority</th><th>Score</th>
-                <th title="Weighted coverage / data completeness">Coverage / compl.</th><th>Triggered signals</th>
+                <th className="right">#</th><th>{t("rqColProject")}</th><th>{t("projColDistrict")}</th><th>{t("rqColBandPriority")}</th><th>{t("rqColScore")}</th>
+                <th title={t("rqColCovTitle")}>{t("rqColCovShort")}</th><th>{t("rqColSignals")}</th>
               </tr></thead>
               <tbody>
                 {rows.map((it, i) => (
                   <QueueRow key={it.id} item={it} rank={(result.meta.page - 1) * result.meta.page_size + i + 1}
-                    open={open === it.id} onToggle={onToggle} onPrefetch={onPrefetch} />
+                    open={open === it.id} onToggle={onToggle} onPrefetch={onPrefetch} signalLabel={signalLabel} lang={lang} t={t} />
                 ))}
               </tbody>
             </DataTable>
           )}
-          {result && <Pager meta={result.meta} onPage={(p) => { setF({ page: p }); setOpen(null); }} />}
+          {result && <Pager meta={result.meta} onPage={(pg) => { setF({ page: pg }); setOpen(null); }} />}
         </>
       )}
 

@@ -1,5 +1,6 @@
 import { ProgressBar } from "../../shared/ui";
-import { DETECTOR_ORDER, DETECTORS } from "../../shared/constants";
+import { DETECTOR_ORDER, getDetectorInfo } from "../../shared/constants";
+import { useLang } from "../../app/lang";
 
 /**
  * Per-detector coverage indicator, reusable (e.g. in the risk queue).
@@ -13,36 +14,38 @@ import { DETECTOR_ORDER, DETECTORS } from "../../shared/constants";
  *   showMeters    bool (default: true unless compact)
  */
 export default function CoveragePips({ detectors = [], coverage, completeness, minCoverage, partial = false, compact = false, showMeters = !compact }) {
+  const { lang, t } = useLang();
   const byType = Object.fromEntries((detectors || []).map((d) => [d.detector_type, d]));
-  const states = DETECTOR_ORDER.map((t) => {
-    const d = byType[t];
-    return { type: t, label: DETECTORS[t]?.label || t, state: !d ? "empty" : d.available ? "filled" : "hatched" };
+  const states = DETECTOR_ORDER.map((type) => {
+    const d = byType[type];
+    return { type, label: getDetectorInfo(type, lang)?.label || type, state: !d ? "empty" : d.available ? "filled" : "hatched" };
   });
   const usable = states.filter((s) => s.state === "filled").length;
-  const WORD = { filled: "usable data", hatched: "unavailable", empty: "not run" };
-  const aria = `${usable} of ${states.length} checks had usable data. ${states.map((s) => `${s.label}: ${WORD[s.state]}`).join("; ")}.`;
+  const word = { filled: t("cpUsableData"), hatched: t("cpUnavailable"), empty: t("cpNotRun") };
+  const summary = t("cpChecksSummary", { usable, total: states.length });
+  const aria = `${summary}. ${states.map((s) => `${s.label}: ${word[s.state]}`).join("; ")}.`;
   const pct = (v) => Math.round(Number(v) * 100);
   return (
     <div className={`cp${compact ? " cp-compact" : ""}`} data-testid="coverage-pips">
       <div className="cp-row">
         <span className="cp-pips" role="img" aria-label={aria}>
-          {states.map((s) => <span key={s.type} className={`cp-pip cp-${s.state}`} title={`${s.label}: ${WORD[s.state]}`} />)}
+          {states.map((s) => <span key={s.type} className={`cp-pip cp-${s.state}`} title={`${s.label}: ${word[s.state]}`} />)}
         </span>
-        <span className="cp-text" data-testid="coverage-pips-text">{usable} of {states.length} checks had usable data</span>
+        <span className="cp-text" data-testid="coverage-pips-text">{summary}</span>
       </div>
       {!compact && (
         <ul className="cp-legend small muted" aria-hidden="true">
-          <li><span className="cp-pip cp-filled" /> usable</li>
-          <li><span className="cp-pip cp-hatched" /> unavailable</li>
-          <li><span className="cp-pip cp-empty" /> not run</li>
+          <li><span className="cp-pip cp-filled" /> {t("cpUsableLegend")}</li>
+          <li><span className="cp-pip cp-hatched" /> {t("cpUnavailable")}</li>
+          <li><span className="cp-pip cp-empty" /> {t("cpNotRun")}</li>
         </ul>
       )}
       {showMeters && coverage != null && (
-        <ProgressBar value={pct(coverage)} label="Coverage: share of score weight with usable data" tone={partial ? "warn" : "accent"} />
+        <ProgressBar value={pct(coverage)} label={t("cpCovLabel")} tone={partial ? "warn" : "accent"} />
       )}
-      {showMeters && minCoverage != null && <p className="small muted cp-note">Minimum for a band: {pct(minCoverage)}%.</p>}
+      {showMeters && minCoverage != null && <p className="small muted cp-note">{t("cpMinBand", { pct: pct(minCoverage) })}</p>}
       {showMeters && completeness != null && (
-        <ProgressBar value={pct(completeness)} label="Data completeness: required project fields present" tone="info" />
+        <ProgressBar value={pct(completeness)} label={t("cpCompLabel")} tone="info" />
       )}
     </div>
   );
