@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core import config
 from app.core.errors import ApiError
 from app.features.auth.models import User
+from app.features.evidence_management import service as evidence_service
 from app.features.evidence_management.models import EvidenceDocument
 from app.features.investigation import service as investigations
 from app.features.ledger import service as ledger
@@ -64,7 +65,8 @@ def build_context(db: Session, user: User, inv) -> dict:
     project = project_detail(db, user, inv.project_id)
     assessment = (get_assessment(db, user, inv.risk_assessment_id) if inv.risk_assessment_id
                   else latest_for_project(db, inv.project_id))
-    ev_rows = investigations.detail(db, user, inv.id)["evidence"][:MAX_DOCS]
+    # only the evidence list is needed (detail() would also rebuild notes, history, assessment and project again)
+    ev_rows = evidence_service.list_for_investigation(db, user, inv)[:MAX_DOCS]
     texts = dict(db.execute(select(EvidenceDocument.id, EvidenceDocument.extracted_text)
                             .where(EvidenceDocument.id.in_([e["id"] for e in ev_rows]))).all())
     notes = [n for n in investigations.notes_for(db, inv.id) if n["note_type"] != "SYSTEM_TRANSITION"]
@@ -160,9 +162,14 @@ def generate_brief(db: Session, user: User, investigation_id: str) -> dict:
         raise ApiError(503, "ANALYSIS_FAILED", "The AI assistant is not configured.")
     ctx = build_context(db, user, inv)
     input_hash = hashlib.sha256(json.dumps(ctx, sort_keys=True, default=jsonable).encode()).hexdigest()
+    prompt = build_prompt(ctx)
+    allowed = allowed_ids(ctx)
+    # Release the pooled DB connection for the (seconds-long) LLM call; nothing is pending (read-only so far) and
+    # expire_on_commit=False keeps `inv` usable. The session re-acquires a connection when we write the draft.
+    db.commit()
     try:
-        raw = call_llm(key, SYSTEM_PROMPT, build_prompt(ctx), f"brief_{inv.id}_{input_hash[:12]}")
-        draft, removed = ground(parse_output(raw), allowed_ids(ctx))
+        raw = call_llm(key, SYSTEM_PROMPT, prompt, f"brief_{inv.id}_{input_hash[:12]}")
+        draft, removed = ground(parse_output(raw), allowed)
     except ApiError:
         raise
     except Exception as exc:

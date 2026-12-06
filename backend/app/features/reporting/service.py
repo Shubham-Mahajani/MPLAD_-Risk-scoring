@@ -111,9 +111,9 @@ def risk_queue_csv(db: Session, user: User, filters: dict) -> tuple[str, int]:
     buf.write(f"# {DISCLAIMER}\n")
     w = csv.writer(buf)
     w.writerow(CSV_COLUMNS)
-    offset, count = 0, 0
+    offset, count, total = 0, 0, None
     while True:
-        items, total = queue(db, user, filters, offset, 500)
+        items, total = queue(db, user, filters, offset, 500, total_hint=total)  # COUNT only on the first page
         for a in items:
             p = a["project"]
             w.writerow([_cell(p["source_project_id"]), _cell(p["title"]), _cell(p["district_name"]), _cell(p["category"]),

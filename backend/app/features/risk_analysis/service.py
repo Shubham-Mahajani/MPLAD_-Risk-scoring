@@ -306,23 +306,28 @@ def latest_for_project(db: Session, project_id: str) -> dict | None:
     return assessment_dict(db, a) if a else None
 
 
-def queue(db: Session, user: User, filters: dict, offset: int, limit: int, include_band_counts: bool = False):
+def queue(db: Session, user: User, filters: dict, offset: int, limit: int, include_band_counts: bool = False,
+          total_hint: int | None = None):
+    """`total_hint` (a total this caller already got for the same filters) skips the grouped COUNT on later pages."""
     base_clauses = [visibility_clause(db, user), RiskAssessment.is_latest.is_(True), Project.record_status == "ACTIVE"]
     if filters.get("district_id"):
         base_clauses.append(Project.district_id == filters["district_id"])
-    # Plain COUNT grouped by band over the same join/filters (no wrapping subquery).
     band_counts = {b.value: 0 for b in RiskBand}
-    for n, band in db.execute(
-        select(func.count(), RiskAssessment.risk_band)
-        .select_from(RiskAssessment)
-        .join(Project, Project.id == RiskAssessment.project_id)
-        .where(*base_clauses)
-        .group_by(RiskAssessment.risk_band)
-    ).all():
-        if band in band_counts:
-            band_counts[band] = n
     band_filter = filters.get("risk_band")
-    total = band_counts.get(band_filter, 0) if band_filter else sum(band_counts.values())
+    if total_hint is None or include_band_counts:
+        # Plain COUNT grouped by band over the same join/filters (no wrapping subquery).
+        for n, band in db.execute(
+            select(func.count(), RiskAssessment.risk_band)
+            .select_from(RiskAssessment)
+            .join(Project, Project.id == RiskAssessment.project_id)
+            .where(*base_clauses)
+            .group_by(RiskAssessment.risk_band)
+        ).all():
+            if band in band_counts:
+                band_counts[band] = n
+        total = band_counts.get(band_filter, 0) if band_filter else sum(band_counts.values())
+    else:
+        total = total_hint
 
     clauses = list(base_clauses)
     if band_filter:

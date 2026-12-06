@@ -52,9 +52,11 @@ def next_statuses(current: ProjectStatus, previous: ProjectStatus | None = None)
 
 def _status_before_hold(db: Session, project_id: str) -> ProjectStatus | None:
     # Only the metadata column is needed (not the whole hash-chain row).
-    events = db.scalars(select(AuditEvent.event_metadata).where(AuditEvent.entity_id == project_id,
-                                                                AuditEvent.action == "PROJECT_STATUS_CHANGED")
-                        .order_by(AuditEvent.sequence.desc())).all()
+    # Filter to hold transitions in SQL (JSONB ->> 'to_status') instead of pulling every status change for the project.
+    events = db.scalars(select(AuditEvent.event_metadata).where(
+        AuditEvent.entity_id == project_id, AuditEvent.action == "PROJECT_STATUS_CHANGED",
+        AuditEvent.event_metadata["to_status"].astext == PS.ON_HOLD.value)
+        .order_by(AuditEvent.sequence.desc()).limit(20)).all()
     for e in events:
         meta = e or {}
         if meta.get("to_status") == PS.ON_HOLD.value and meta.get("from_status") in ProjectStatus.__members__:
@@ -173,12 +175,16 @@ def project_facets(db: Session, user: User, record_status: str = "ACTIVE") -> di
             "categories": categories, "agencies": agencies}
 
 
-def get_visible_project(db: Session, user: User, project_id: str, include_batch: bool = False) -> Project:
+def get_visible_project(db: Session, user: User, project_id: str, include_batch: bool = False,
+                        lock: bool = False) -> Project:
     opts = [joinedload(Project.district), joinedload(Project.implementing_agency)]
     if include_batch:
         opts.append(joinedload(Project.ingestion_batch).defer(IngestionBatch.original_file)
                     .defer(IngestionBatch.validation_summary).defer(IngestionBatch.confirm_options))
-    project = db.scalar(select(Project).options(*opts).where(Project.id == project_id, visibility_clause(db, user)))
+    q = select(Project).options(*opts).where(Project.id == project_id, visibility_clause(db, user))
+    if lock:  # row lock in the same statement (OF projects: the joined district/agency rows stay unlocked)
+        q = q.with_for_update(of=Project).execution_options(populate_existing=True)
+    project = db.scalar(q)
 
 
     if project is None:
@@ -311,10 +317,9 @@ def assign_agency(db: Session, user: User, project_id: str, body) -> dict:
 # ---- lifecycle -----------------------------------------------------------------------------------------------
 
 def _active_project_for_update(db: Session, user: User, project_id: str, expected_version: int | None = None) -> Project:
-    project = get_visible_project(db, user, project_id)
+    project = get_visible_project(db, user, project_id, lock=True)
     if project.record_status != "ACTIVE":
         raise ApiError(409, "INVALID_STATE_TRANSITION", "This project record is withdrawn and cannot be changed.")
-    db.refresh(project, with_for_update=True)
     if expected_version is not None and expected_version != project.version:
         raise ApiError(409, "INVALID_STATE_TRANSITION",
                        "The project was changed by someone else (version mismatch). Reload and try again.")

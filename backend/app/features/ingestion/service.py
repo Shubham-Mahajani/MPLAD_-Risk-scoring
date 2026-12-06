@@ -167,12 +167,30 @@ def _version(db, user, batch, sheet, obj, change_type, changes):
     obj.version = (obj.version or 1) + 1
 
 
-def _jurisdiction_of(db, sheet, obj):
-    return obj.district_id if sheet == "projects" else db.scalar(select(Project.district_id).where(Project.id == obj.project_id))
+def _jurisdiction_of(sheet, obj, project_districts: dict):
+    return obj.district_id if sheet == "projects" else project_districts.get(obj.project_id)
+
+
+def _preload(db, diff, kind: str) -> dict:
+    """Load every entity this phase touches with one IN query per sheet (db.get then hits the identity map) and the
+    district of each owning project in one more query, instead of 1-2 queries per changed row."""
+    project_districts: dict = {}
+    for sheet in differ.SHEETS:
+        ids = [e["entity_id"] for e in diff[sheet][kind]]
+        model = differ.MODEL[sheet]
+        for i in range(0, len(ids), 1000):
+            objs = db.scalars(select(model).where(model.id.in_(ids[i:i + 1000]))).all()
+            if sheet != "projects":
+                missing = {o.project_id for o in objs if o.project_id} - set(project_districts)
+                if missing:
+                    project_districts.update(db.execute(select(Project.id, Project.district_id)
+                                                        .where(Project.id.in_(missing))).all())
+    return project_districts
 
 
 def _apply_updates(db, user, batch, diff, contractor_ids) -> int:
     count = 0
+    districts = _preload(db, diff, "updated")
     for sheet in differ.SHEETS:
         model = differ.MODEL[sheet]
         for e in diff[sheet]["updated"]:
@@ -191,16 +209,16 @@ def _apply_updates(db, user, batch, diff, contractor_ids) -> int:
             obj.source_row_reference = f"{sheet.capitalize()}!{rec['row']}"
             if hasattr(obj, "original_values") and rec.get("original_values"):
                 obj.original_values = rec["original_values"]
-            db.flush()
             ledger.record(db, user.id, "RECORD_UPDATED_BY_IMPORT", ENTITY[sheet], obj.id,
                           {"batch_id": batch.id, "source_id": e["source_id"], "changes": e["changes"],
-                           "new_version": obj.version}, _jurisdiction_of(db, sheet, obj))
+                           "new_version": obj.version}, _jurisdiction_of(sheet, obj, districts))
             count += 1
     return count
 
 
 def _withdraw(db, user, batch, diff) -> int:
     count = 0
+    districts = _preload(db, diff, "removed")
     for sheet in differ.SHEETS:
         model = differ.MODEL[sheet]
         for e in diff[sheet]["removed"]:
@@ -208,41 +226,43 @@ def _withdraw(db, user, batch, diff) -> int:
             _version(db, user, batch, sheet, obj, "WITHDRAWN", [{"field": "record_status", "current": "ACTIVE",
                                                                "incoming": "WITHDRAWN"}])
             obj.record_status = "WITHDRAWN"
-            db.flush()
             ledger.record(db, user.id, "RECORD_WITHDRAWN_BY_IMPORT", ENTITY[sheet], obj.id,
                           {"batch_id": batch.id, "source_id": e["source_id"], "new_version": obj.version},
-                          _jurisdiction_of(db, sheet, obj))
+                          _jurisdiction_of(sheet, obj, districts))
             count += 1
     return count
 
 
 def _persist(db: Session, user: User, batch: IngestionBatch, accepted: dict, diff: dict, options: dict) -> dict:
     contractor_ids = dict(db.execute(select(Contractor.source_contractor_id, Contractor.id)).all())
-    for c in accepted["contractors"]:
-        obj = Contractor(source_contractor_id=c["source_contractor_id"], name=c["name"],
-                         registration_reference=c["registration_reference"], address_or_region=c["address_or_region"],
-                         ingestion_batch_id=batch.id, is_synthetic=config.SYNTHETIC_DATA_MODE)
-        db.add(obj)
-        db.flush()
-        contractor_ids[obj.source_contractor_id] = obj.id
+    new_contractors = [Contractor(source_contractor_id=c["source_contractor_id"], name=c["name"],
+                                  registration_reference=c["registration_reference"],
+                                  address_or_region=c["address_or_region"], ingestion_batch_id=batch.id,
+                                  is_synthetic=config.SYNTHETIC_DATA_MODE) for c in accepted["contractors"]]
+    db.add_all(new_contractors)
+    db.flush()  # one batched INSERT (client-side ids), not one flush per contractor
+    contractor_ids.update({c.source_contractor_id: c.id for c in new_contractors})
     project_ids = dict(db.execute(select(Project.source_project_id, Project.id)
                                   .where(Project.source_namespace == NAMESPACE)).all())
-    assignments = 0
+    new_projects = []
     for e in diff["projects"]["new"]:
         p = e["record"]
         fields = {k: v for k, v in p.items() if k not in ("row", "implementing_agency_id", "project_status")}
-        obj = Project(source_namespace=NAMESPACE, ingestion_batch_id=batch.id, source_row_reference=f"Projects!{p['row']}",
-                      project_status=ProjectStatus(p["project_status"]), created_by_user_id=user.id,
-                      is_synthetic=config.SYNTHETIC_DATA_MODE, **fields)
-        db.add(obj)
-        db.flush()
+        new_projects.append((p, Project(source_namespace=NAMESPACE, ingestion_batch_id=batch.id,
+                                        source_row_reference=f"Projects!{p['row']}",
+                                        project_status=ProjectStatus(p["project_status"]), created_by_user_id=user.id,
+                                        implementing_agency_id=p["implementing_agency_id"] or None,
+                                        is_synthetic=config.SYNTHETIC_DATA_MODE, **fields)))
+    db.add_all([o for _, o in new_projects])
+    db.flush()  # batched INSERT; ids are generated client-side so no per-row round trip or follow-up UPDATE
+    assignments = 0
+    for p, obj in new_projects:
         project_ids[obj.source_project_id] = obj.id
         if p["implementing_agency_id"]:
             db.add(ProjectAssignment(project_id=obj.id, implementing_agency_id=p["implementing_agency_id"],
                                      assigned_by_user_id=user.id, effective_from=p["start_date"] or utcnow().date(),
                                      assignment_status=AssignmentStatus.ACTIVE,
                                      reason=f"Imported from source workbook (batch {batch.id})."))
-            obj.implementing_agency_id = p["implementing_agency_id"]
             assignments += 1
     for e in diff["payments"]["new"]:
         x = e["record"]
