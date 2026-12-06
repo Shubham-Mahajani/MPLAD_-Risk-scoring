@@ -25,7 +25,7 @@ export const CONFIGS = [
 export const BENCHMARKS = [
   { id: "bm-roads", category: "Roads", unit_of_measure: "km", district_id: null, specification_key: null, reference_code: "SYN-BM-ROAD-01", unit_rate: "2400000.00", valid_from: "2026-01-01", valid_to: null, source_label: SYNTHETIC_LABEL, is_synthetic: true, created_at: "2026-10-01T09:00:00Z" },
   { id: "bm-energy", category: "Energy", unit_of_measure: "nos", district_id: null, specification_key: null, reference_code: "SYN-BM-ENRG-01", unit_rate: "32000.00", valid_from: "2026-01-01", valid_to: null, source_label: SYNTHETIC_LABEL, is_synthetic: true, created_at: "2026-10-01T09:00:00Z" },
-  { id: "bm-water", category: "Drinking Water", unit_of_measure: "nos", district_id: "jur-d-nandipur", specification_key: "handpump-60m", reference_code: "SYN-BM-WATR-07", unit_rate: "100000.00", valid_from: "2026-04-01", valid_to: "2027-03-31", source_label: SYNTHETIC_LABEL, is_synthetic: true, created_at: "2026-10-02T09:00:00Z" },
+  { id: "bm-water", category: "Drinking Water", unit_of_measure: "nos", district_id: "jur-d-panchgangapur", specification_key: "handpump-60m", reference_code: "SYN-BM-WATR-07", unit_rate: "100000.00", valid_from: "2026-04-01", valid_to: "2027-03-31", source_label: SYNTHETIC_LABEL, is_synthetic: true, created_at: "2026-10-02T09:00:00Z" },
 ];
 export const PRICE_INDICES = [2025, 2026].flatMap((y, yi) => [1, 2, 3, 4].map((q) => ({
   id: `pi-${y}-${q}`, index_name: "SYN-CONSTRUCTION-INDEX", category: "Roads", period_year: y, period_quarter: q,
