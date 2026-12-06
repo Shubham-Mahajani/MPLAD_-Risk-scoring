@@ -5,12 +5,12 @@ import { useFetch } from "../../shared/hooks";
 import { useCan, useMe } from "../../app/MeContext";
 import { useLang } from "../../app/lang";
 import { auditActionLabel, labelProjectStatus, labelRiskBand, labelRole } from "../../shared/constants";
-import { Badge, Card, DataTable, ErrorNote, Money, MoneyCompact, PageHeader, Skeleton, StatCard, StatGrid, TopProgress, formatDateTime, humanize } from "../../shared/ui";
+import { Badge, Card, DataTable, ErrorNote, Money, MoneyCompact, PageHeader, Skeleton, StatCard, StatGrid, TopProgress, formatDateTime, humanize, Select } from "../../shared/ui";
 import "./dashboard.css";
 
 const STATUS_ORDER = ["RECOMMENDED", "UNDER_FEASIBILITY_REVIEW", "SANCTIONED", "AGENCY_ASSIGNED", "IN_PROGRESS",
   "COMPLETION_REPORTED", "UNDER_VERIFICATION", "COMPLETED", "ON_HOLD", "REJECTED", "CANCELLED"];
-const BAND_ORDER = ["LOW", "MEDIUM", "HIGH", "CRITICAL", "INSUFFICIENT_DATA", "NOT_ASSESSED"];
+const BAND_ORDER = ["LOW", "MEDIUM", "HIGH", "CRITICAL", "NOT_ASSESSED"];
 const DETECTOR_KEYS = [
   ["COST_OUTLIER", "dashDetCost"],
   ["PAYMENT_PROGRESS_GAP", "dashDetPayGap"],
@@ -33,7 +33,6 @@ const ENTITY_HI = {
 const INV_STATUS_HI = {
   OPEN: "खुली",
   ASSIGNED: "सौंपी गई",
-  IN_PROGRESS: "प्रगति पर",
   UNDER_REVIEW: "समीक्षाधीन",
   ESCALATED: "उच्च स्तरीय",
   CLOSED: "बंद",
@@ -167,10 +166,10 @@ export default function DashboardPage() {
           <Badge tone="warn">{t("dashBadgeSynthetic")}</Badge>
           {districtOptions.length > 1 && (
             <label className="dash-filter">{t("dashDistrictLabel")}
-              <select value={districtId} onChange={(e) => setDistrictId(e.target.value)} data-testid="dashboard-district-filter">
+              <Select value={districtId} onChange={(e) => setDistrictId(e.target.value)} data-testid="dashboard-district-filter">
                 <option value="">{t("dashAllMyDistricts")}</option>
                 {districtOptions.map((j) => <option key={j.id} value={j.id}>{j.name}</option>)}
-              </select>
+              </Select>
             </label>
           )}
         </div>
@@ -219,7 +218,8 @@ export default function DashboardPage() {
         )}
 
         {hasKeys(d.investigations_by_status) && (
-          <Card title={t("dashWidgetInvestigations")} subtitle={t("dashWidgetInvestigationsSub")} testId="widget-investigations">
+          <Card title={t("dashWidgetInvestigations")} subtitle={t("dashWidgetInvestigationsSub")} testId="widget-investigations"
+            actions={can("investigation.view") ? <Link to="/investigations" className="small" data-testid="widget-investigations-link">{t("investigations")}</Link> : null}>
             <ul className="legend">
               {Object.entries(d.investigations_by_status).map(([k, n]) => (
                 <li key={k}>{lang === "hi" ? (INV_STATUS_HI[k] || humanize(k)) : humanize(k)}<span className="n">{n}</span></li>

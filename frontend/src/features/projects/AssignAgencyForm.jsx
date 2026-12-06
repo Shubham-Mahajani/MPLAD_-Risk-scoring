@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { errorMessage, useApi } from "../../shared/api";
 import { useFetch } from "../../shared/hooks";
 import { useLang } from "../../app/lang";
-import { Card, ErrorNote, FormField, Skeleton, useToast } from "../../shared/ui";
+import { Card, ErrorNote, FormField, Skeleton, useToast, Select } from "../../shared/ui";
 import "./projects.css";
 
 export default function AssignAgencyForm({ project, onDone }) {
@@ -50,14 +50,14 @@ export default function AssignAgencyForm({ project, onDone }) {
         <form className="proj-rec-form" onSubmit={submit}>
           <FormField label={t("projColAgencyShort")} required>
             {(p) => (
-              <select {...p} required value={form.implementing_agency_id} onChange={set("implementing_agency_id")} data-testid="assign-agency-select">
+              <Select {...p} required value={form.implementing_agency_id} onChange={set("implementing_agency_id")} data-testid="assign-agency-select">
                 <option value="">{t("asgSelect")}</option>
                 {agencies.map((a) => (
                   <option key={a.id} value={a.id} disabled={a.id === project.implementing_agency_id}>
                     {a.name}{a.id === project.implementing_agency_id ? t("asgCurrentTag") : ""}
                   </option>
                 ))}
-              </select>
+              </Select>
             )}
           </FormField>
           <FormField label={t("asgEffectiveFrom")}>

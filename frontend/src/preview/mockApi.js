@@ -9,6 +9,7 @@ import { buildProjects, CONTRACTORS, NEXT_NUMBER } from "./fixtures/projects";
 import { BANDS, BENCHMARKS, CONFIGS, PRICE_INDICES, RECIPES, assemble, buildAssessments } from "./fixtures/risk";
 import { AUDIT_EVENTS } from "./fixtures/audit";
 import { BATCH_DONE, BATCH_ERR, BATCH_WARN } from "./fixtures/ingestion";
+import { investigationRoutes } from "./investigationsApi";
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const NOW = () => new Date().toISOString();
@@ -115,11 +116,11 @@ function forced(body) {
   if (t.includes("FORCE409")) throw conflict("This record was changed by someone else. Reload and try again.", [{ message: "Preview: forced 409 (text contained FORCE409)." }]);
   if (t.includes("FORCE422")) throw invalid("Preview: forced validation error (text contained FORCE422).", [{ loc: ["body", "reason"], message: "Preview forced error on this field." }]);
 }
-function audit(ctx, action, entity_type, entity_id, metadata = {}) {
+function audit(ctx, action, entity_type, entity_id, metadata = {}, jurisdiction) {
   const ev = state().audit;
   const seq = (ev[0]?.sequence || 0) + 1;
   ev.unshift({ id: `aud-${String(seq).padStart(4, "0")}`, sequence: seq, occurred_at: NOW(), actor_user_id: ctx.me.id, actor_email: ctx.me.email, action, entity_type, entity_id,
-    jurisdiction_id: ctx.me.jurisdictions?.[0]?.id || null, request_id: `req-preview-${seq}`, metadata, previous_event_hash: ev[0]?.event_hash || "0".repeat(64),
+    jurisdiction_id: jurisdiction !== undefined ? jurisdiction : (ctx.me.jurisdictions?.[0]?.id || null), request_id: `req-preview-${seq}`, metadata, previous_event_hash: ev[0]?.event_hash || "0".repeat(64),
     event_hash: (seq.toString(16).padStart(8, "0") + "9e3779b9".repeat(7)).slice(0, 64) });
 }
 const bump = (p) => { p.version += 1; p.updated_at = NOW(); };
@@ -150,8 +151,7 @@ function dashboard(ctx, params) {
       average_data_completeness = la.reduce((s, a) => s + a.data_completeness.score, 0) / la.length;
     }
   }
-  const investigations_by_status = can(ctx.role, "investigation.view")
-    ? { OPEN: 2, ASSIGNED: 1, UNDER_REVIEW: 3, AWAITING_INFORMATION: 1, ESCALATED: 0, CLOSED: 4 } : {};
+  const investigations_by_status = EXTRA.counts(ctx);
   const sum = (arr) => arr.reduce((s, x) => s + x, 0);
   const financials = { total_sanctioned: sum(scoped.map((p) => Number(p.sanctioned_amount || 0))).toFixed(2), total_paid: null };
   if (can(ctx.role, "project.view_payments")) financials.total_paid = sum(scoped.flatMap((p) => p.payments.filter((x) => x.record_status === "ACTIVE").map((x) => Number(x.amount)))).toFixed(2);
@@ -461,6 +461,9 @@ const ROUTES = [
   ["GET", /^\/ingestion\/([^/]+)$/, (c, m) => { need(c, "ingestion.upload"); const b = state().batches.find((x) => x.id === m[1]); if (!b) throw notFound("Import batch"); return ok(batchPayload(b)); }],
 ];
 
+const EXTRA = investigationRoutes({ state, ok, paged, need, ApiErr, invalid, conflict, notFound, visible, audit, clone, NOW, jname, scopeDistricts, latestAssessment, forced, queue, ME_BY_ROLE });
+ROUTES.push(...EXTRA);
+
 // ---- axios adapter -------------------------------------------------------------------------------------------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -483,7 +486,7 @@ async function adapter(config) {
       console.warn(`[ui-preview] no fixture for ${method} ${path}`);
       throw new ApiErr(404, "NOT_FOUND", `Preview: no mock fixture for ${method} ${path}.`);
     }
-    out = route[2](ctx, path.match(route[1]));
+    out = await route[2](ctx, path.match(route[1]));
     if (mode === "empty" && method === "GET" && Array.isArray(out.body.data) && path !== "/auth/roles" && path !== "/jurisdictions" && path !== "/agencies" && path !== "/admin/users") {
       out = { status: 200, body: { data: [], meta: { ...out.body.meta, total: 0, page: 1 } } };
     }
@@ -491,7 +494,8 @@ async function adapter(config) {
     if (!(e instanceof ApiErr)) throw e;
     out = { status: e.status, body: { error: { code: e.code, message: e.message, details: e.details, request_id: meta().request_id } } };
   }
-  const response = { data: out.body, status: out.status, statusText: String(out.status), headers: {}, config, request: {} };
+  const payload = out.raw ? (config.responseType === "blob" ? out.raw : out.rawText ?? out.raw) : out.body;
+  const response = { data: payload, status: out.status, statusText: String(out.status), headers: out.headers || {}, config, request: {} };
   if (out.status >= 400) {
     throw new axios.AxiosError(`Request failed with status code ${out.status}`, out.status >= 500 ? "ERR_BAD_RESPONSE" : "ERR_BAD_REQUEST", config, {}, response);
   }

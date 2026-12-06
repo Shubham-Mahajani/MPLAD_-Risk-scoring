@@ -67,9 +67,9 @@ function AttentionItem({ item }) {
       <span className="home-att-icon" aria-hidden="true">{zero ? <CheckCircle2 size={20} /> : <Icon size={20} />}</span>
       <div className="home-att-text">{body}</div>
       {failed ? (
-        <button type="button" className="btn btn-ghost btn-sm" onClick={res.reload}><RefreshCw size={14} aria-hidden="true" /> {t("commonRetry")}</button>
+        <button type="button" className="btn btn-ghost btn-sm btn-equal" onClick={res.reload}><RefreshCw size={14} aria-hidden="true" /> {t("commonRetry")}</button>
       ) : value !== undefined && !zero ? (
-        <Link className="btn btn-sm home-att-link" to={item.link}>{item.cta}<ArrowRight size={14} aria-hidden="true" /></Link>
+        <Link className="btn btn-sm btn-equal home-att-link" to={item.link}>{item.cta}<ArrowRight size={14} aria-hidden="true" /></Link>
       ) : null}
     </li>
   );
@@ -97,7 +97,7 @@ function Tasks({ can, taskList }) {
       <h2 id="home-tasks-h">{t("homeTasksHeading")}</h2>
       <p className="home-sub">{t("homeTasksSub")}</p>
       {tasks.length === 0 ? <p className="home-empty">{t("homeTasksEmpty")}</p> : (
-        <ul className="home-tasks">
+        <ul className="home-tasks fit-grid">
           {tasks.map((item) => {
             const Icon = item.icon;
             return (
@@ -128,7 +128,7 @@ function Loop({ role, loopSteps, roleSteps }) {
   return (
     <section className="home-sec home-card" aria-labelledby="home-loop-h" data-testid="home-loop">
       <h2 id="home-loop-h">{t("homeLoopHeading")}</h2>
-      <ol className="home-loop">
+      <ol className="home-loop fit-row">
         {loopSteps.map((s, i) => (
           <li key={i} className={mine.has(i) ? "mine" : ""} aria-current={mine.has(i) ? "step" : undefined}>
             <span className="home-loop-dot" aria-hidden="true">{i + 1}</span>
@@ -139,7 +139,7 @@ function Loop({ role, loopSteps, roleSteps }) {
       </ol>
       <div className="home-loop-foot">
         {cfg && <p className="home-sub">{cfg.note}</p>}
-        <p className="home-sub"><a href="/help#scoring">{t("homeHowScoresWork")}</a></p>
+        <p className="home-sub"><Link to="/help#scoring">{t("homeHowScoresWork")}</Link></p>
       </div>
     </section>
   );
@@ -187,7 +187,7 @@ function Checklist({ role, checklists }) {
     return (
       <section className="home-sec home-card" aria-labelledby="home-check-h" data-testid="home-checklist">
         <h2 id="home-check-h">{t("homeChecklistHeading")}</h2>
-        <p className="home-empty">{t("homeChecklistHidden")} <button type="button" className="home-linkbtn" onClick={() => setSt({ ...st, dismissed: false })}>{t("homeShowChecklistAgain")}</button></p>
+        <p className="home-empty">{t("homeChecklistHidden")} <button type="button" className="home-linkbtn" onClick={() => { setSt({ ...st, dismissed: false }); requestAnimationFrame(() => document.querySelector('[data-testid="home-checklist"] .btn-sm')?.focus()); }}>{t("homeShowChecklistAgain")}</button></p>
       </section>
     );
   }
@@ -195,7 +195,7 @@ function Checklist({ role, checklists }) {
     <section className="home-sec home-card" aria-labelledby="home-check-h" data-testid="home-checklist">
       <div className="home-card-head">
         <h2 id="home-check-h">{t("homeChecklistHeading")}</h2>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSt({ ...st, dismissed: true })} aria-label={t("homeChecklistDismissAria")}><X size={14} aria-hidden="true" /> {t("commonDismiss")}</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setSt({ ...st, dismissed: true }); requestAnimationFrame(() => document.querySelector('[data-testid="home-checklist"] .home-linkbtn')?.focus()); }} aria-label={t("homeChecklistDismissAria")}><X size={14} aria-hidden="true" /> {t("commonDismiss")}</button>
       </div>
       <p className="home-sub" aria-live="polite">{t("homeChecklistProgress", { done, total: items.length })}</p>
       <ul className="home-check">
@@ -272,15 +272,16 @@ export default function HomePage() {
       <div className="home-cols">
         <div className="home-main">
           <Attention role={role} attentionMap={cfg.attention} />
-          <Tasks can={can} taskList={cfg.tasks} />
+          <Tips />
         </div>
         <aside className="home-side" aria-label={t("homeYourWorkspace")}>
           <Checklist role={role} checklists={cfg.checklists} />
           <Recent />
-          <Tips />
-          <p className="home-help"><Compass size={14} aria-hidden="true" /> <a href="/help">{t("homeHelpLink")}</a></p>
+          <p className="home-help"><Compass size={14} aria-hidden="true" /> <Link to="/help">{t("homeHelpLink")}</Link></p>
         </aside>
       </div>
+
+      <Tasks can={can} taskList={cfg.tasks} />
 
       <Loop role={role} loopSteps={cfg.loop} roleSteps={cfg.roleSteps} />
     </div>

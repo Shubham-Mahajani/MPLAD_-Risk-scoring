@@ -26,7 +26,7 @@ export default function CoveragePips({ detectors = [], coverage, completeness, m
   const aria = `${summary}. ${states.map((s) => `${s.label}: ${word[s.state]}`).join("; ")}.`;
   const pct = (v) => Math.round(Number(v) * 100);
   return (
-    <div className={`cp${compact ? " cp-compact" : ""}`} data-testid="coverage-pips">
+    <div className={`covp${compact ? " cp-compact" : ""}`} data-testid="coverage-pips">
       <div className="cp-row">
         <span className="cp-pips" role="img" aria-label={aria}>
           {states.map((s) => <span key={s.type} className={`cp-pip cp-${s.state}`} title={`${s.label}: ${word[s.state]}`} />)}

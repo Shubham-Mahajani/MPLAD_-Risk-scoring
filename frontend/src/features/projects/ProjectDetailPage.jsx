@@ -34,13 +34,15 @@ function Summary({ label, children, big, testId }) {
   );
 }
 
+const cx = (...a) => a.filter(Boolean).join(" ") || undefined;
+
 function SimpleTable({ columns, rows, empty, testId }) {
   if (!rows?.length) return <p className="muted small" data-testid={`${testId}-empty`}>{empty}</p>;
   return (
     <div className="table-wrap">
       <table className="table compact" data-testid={testId}>
-        <thead><tr>{columns.map((c) => <th key={c.key} className={c.right ? "right" : ""}>{c.label}</th>)}</tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.id}>{columns.map((c) => <td key={c.key} className={c.right ? "right" : ""}>{c.render ? c.render(r) : r[c.key] ?? "—"}</td>)}</tr>)}</tbody>
+        <thead><tr>{columns.map((c) => <th key={c.key} className={cx(c.right && "right", c.nowrap && "nowrap")} style={c.min ? { minWidth: c.min } : undefined}>{c.label}</th>)}</tr></thead>
+        <tbody>{rows.map((r) => <tr key={r.id}>{columns.map((c) => <td key={c.key} className={cx(c.right && "right", c.nowrap && "nowrap", c.anywhere && "wrap-any")} style={c.min ? { minWidth: c.min } : undefined} title={c.anywhere && !c.render ? r[c.key] : undefined}>{c.render ? c.render(r) : r[c.key] ?? "—"}</td>)}</tr>)}</tbody>
       </table>
     </div>
   );
@@ -92,6 +94,8 @@ function ProjectDetail({ projectId }) {
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(searchParams.get("tab") || "overview");
   const { data: p, error } = useFetch(`/projects/${projectId}`);
+  const canViewInv = can("investigation.view");
+  const linkedInv = useFetch("/investigations", { project_id: projectId, page_size: 10 }, { enabled: canViewInv });
   // Any lifecycle/payment/progress/assignment change affects the register, risk queue and dashboard too.
   const load = useCallback(() => { invalidate("/projects"); invalidate("/risk-queue"); invalidate("/dashboard"); }, []);
   useEffect(() => {
@@ -99,47 +103,47 @@ function ProjectDetail({ projectId }) {
   }, [p?.id, p?.title, p?.source_project_id]);
 
   const payCols = useMemo(() => [
-    { key: "source_payment_id", label: t("projColPayId"), render: (r) => <span className="mono small">{r.source_payment_id}</span> },
-    { key: "payment_date", label: t("projColDate"), render: (r) => formatDate(r.payment_date) },
-    { key: "payment_stage", label: t("projColStage") },
-    { key: "contractor", label: t("projColContractor"), render: (r) => r.contractor?.name || <span className="muted">{t("projNotLinked")}</span> },
-    { key: "amount", label: t("projColAmount"), right: true, render: (r) => <Money value={r.amount} /> },
+    { key: "source_payment_id", label: t("projColPayId"), nowrap: true, render: (r) => <span className="mono small">{r.source_payment_id}</span> },
+    { key: "payment_date", label: t("projColDate"), nowrap: true, render: (r) => formatDate(r.payment_date) },
+    { key: "payment_stage", label: t("projColStage"), min: 110 },
+    { key: "contractor", label: t("projColContractor"), min: 160, render: (r) => r.contractor?.name || <span className="muted">{t("projNotLinked")}</span> },
+    { key: "amount", label: t("projColAmount"), right: true, nowrap: true, render: (r) => <Money value={r.amount} /> },
   ], [t]);
 
   const progCols = useMemo(() => [
-    { key: "source_progress_id", label: t("projColProgId"), render: (r) => <span className="mono small">{r.source_progress_id}</span> },
-    { key: "progress_date", label: t("projColDate"), render: (r) => formatDate(r.progress_date) },
-    { key: "milestone", label: t("projColMilestone") },
+    { key: "source_progress_id", label: t("projColProgId"), nowrap: true, render: (r) => <span className="mono small">{r.source_progress_id}</span> },
+    { key: "progress_date", label: t("projColDate"), nowrap: true, render: (r) => formatDate(r.progress_date) },
+    { key: "milestone", label: t("projColMilestone"), min: 110 },
     {
-      key: "verification_status", label: t("projColVerification"),
+      key: "verification_status", label: t("projColVerification"), nowrap: true,
       render: (r) => {
         if (!r.verification_status) return <span className="muted">{t("projNotProvided")}</span>;
         const k = `pill${String(r.verification_status).toUpperCase()}`;
         return <Tag tone={r.verification_status === "VERIFIED" ? "ok" : "warn"}>{t(k) !== k ? t(k) : r.verification_status}</Tag>;
       },
     },
-    { key: "reported_physical_progress", label: t("projColPhysProgress"), right: true, render: (r) => <span className="num">{Number(r.reported_physical_progress)}%</span> },
+    { key: "reported_physical_progress", label: t("projColPhysProgress"), right: true, nowrap: true, render: (r) => <span className="num">{Number(r.reported_physical_progress)}%</span> },
   ], [t]);
 
   const docCols = useMemo(() => [
-    { key: "source_document_id", label: t("projColDocId"), render: (r) => <span className="mono small">{r.source_document_id}</span> },
-    { key: "document_type", label: t("projColType") },
-    { key: "original_filename", label: t("projColFileRef") },
-    { key: "is_reference_only", label: t("projColStatus"), render: (r) => r.is_reference_only ? <Tag tone="warn">{t("projRefOnlyTag")}</Tag> : <Tag tone="ok">{t("projFileStoredTag")}</Tag> },
+    { key: "source_document_id", label: t("projColDocId"), nowrap: true, render: (r) => <span className="mono small">{r.source_document_id}</span> },
+    { key: "document_type", label: t("projColType"), min: 110 },
+    { key: "original_filename", label: t("projColFileRef"), min: 160, anywhere: true },
+    { key: "is_reference_only", label: t("projColStatus"), nowrap: true, render: (r) => r.is_reference_only ? <Tag tone="warn">{t("projRefOnlyTag")}</Tag> : <Tag tone="ok">{t("projFileStoredTag")}</Tag> },
   ], [t]);
 
   const asgCols = useMemo(() => [
-    { key: "implementing_agency_name", label: t("projColAgencyShort") },
-    { key: "effective_from", label: t("projColFrom"), render: (r) => formatDate(r.effective_from) },
-    { key: "effective_to", label: t("projColTo"), render: (r) => formatDate(r.effective_to) },
+    { key: "implementing_agency_name", label: t("projColAgencyShort"), min: 110 },
+    { key: "effective_from", label: t("projColFrom"), nowrap: true, render: (r) => formatDate(r.effective_from) },
+    { key: "effective_to", label: t("projColTo"), nowrap: true, render: (r) => formatDate(r.effective_to) },
     {
-      key: "assignment_status", label: t("projColStatus"),
+      key: "assignment_status", label: t("projColStatus"), nowrap: true,
       render: (r) => {
         const k = `pill${String(r.assignment_status || "").toUpperCase()}`;
         return <Tag tone={r.assignment_status === "ACTIVE" ? "ok" : "muted"}>{t(k) !== k ? t(k) : r.assignment_status}</Tag>;
       },
     },
-    { key: "reason", label: t("projColReason") },
+    { key: "reason", label: t("projColReason"), min: 90 },
   ], [t]);
 
   const back = <Link to="/projects" className="back-link" data-testid="back-to-projects"><ArrowLeft size={14} /> {t("projBackToRegister")}</Link>;
@@ -169,7 +173,6 @@ function ProjectDetail({ projectId }) {
           {withdrawn && <Tag tone="muted" testId="project-withdrawn-tag">{t("projTagWithdrawn")}</Tag>}
           {p.version > 1 && <Tag tone="info" testId="project-version-tag">{t("projTagVersion", { v: p.version })}</Tag>}
         </span>
-        {!withdrawn && can("investigation.create") && <CreateInvestigationButton projectId={p.id} assessmentId={p.latest_assessment?.id} />}
       </PageHeader>
 
       {created && <p className="notice ok" role="status" data-testid="recommendation-created-note">{t("projCreatedNotice")}</p>}
@@ -180,7 +183,7 @@ function ProjectDetail({ projectId }) {
       )}
       {p.access_note && <p className="notice" data-testid="admin-access-note">{p.access_note}{t("projAdminNoteSuffix")}</p>}
 
-      <dl className="proj-summary" data-testid="project-facts">
+      <dl className="proj-summary fit-grid" data-testid="project-facts">
         {"sanctioned_amount" in p && <Summary label={t("projFactSanctioned")} big testId="fact-sanctioned"><MoneyCompact value={p.sanctioned_amount} /></Summary>}
         {"estimated_amount" in p && <Summary label={t("projFactEstimated")} big><MoneyCompact value={p.estimated_amount} /></Summary>}
         {"payments_total" in p && <Summary label={t("projFactPaymentsRecorded")} big testId="fact-payments-total"><MoneyCompact value={p.payments_total} /></Summary>}
@@ -196,7 +199,7 @@ function ProjectDetail({ projectId }) {
 
       <Tabs tabs={tabs} value={active} onChange={setTab} label={t("projSectionsAria")} testId="project-tabs" />
 
-      <div className="proj-tabpanel" role="tabpanel" aria-labelledby={`tab-${active}`}>
+      <div className="proj-tabpanel" role="tabpanel" id={`tabpanel-${active}`} tabIndex={0} aria-labelledby={`tab-${active}`}>
         {active === "overview" && (
           <div className="proj-two-col">
             <div className="proj-tabpanel" style={{ marginTop: 0 }}>
@@ -215,7 +218,7 @@ function ProjectDetail({ projectId }) {
                 </Card>
               )}
             </div>
-            <div className="proj-tabpanel" style={{ marginTop: 0 }}>
+            <div className="proj-tabpanel proj-rail" style={{ marginTop: 0 }}>
               <Card title={t("projAtAGlance")} testId="project-glance">
                 <dl className="facts">
                   <Fact label={t("projColStatus")}><StatusPill status={p.project_status}>{labelProjectStatus(p.project_status, lang)}</StatusPill></Fact>
@@ -259,16 +262,36 @@ function ProjectDetail({ projectId }) {
         )}
 
         {active === "documents" && (
-          <>
-            <Card title={t("projTabDocuments")}>
-              <SimpleTable columns={docCols} rows={p.documents} empty={t("projNoDocuments")} testId="documents-table" />
-            </Card>
-            {can("evidence.view") && <Card title="Evidence files"><EvidencePanel projectId={p.id} /></Card>}
-          </>
+          can("evidence.view")
+            ? (
+              <Card title={t("projTabDocuments")} testId="project-evidence-card">
+                <EvidencePanel projectId={p.id} onChange={() => invalidate(`/projects/${p.id}`)} />
+              </Card>
+            )
+            : (
+              <Card title={t("projTabDocuments")}>
+                <SimpleTable columns={docCols} rows={p.documents} empty={t("projNoDocuments")} testId="documents-table" />
+              </Card>
+            )
         )}
 
         {active === "risk" && (
           <div data-testid="project-risk-section">
+            {(can("investigation.create") || (canViewInv && linkedInv.data?.length > 0)) && (
+              <div className="btn-row" style={{ marginBottom: 12, alignItems: "center", flexWrap: "wrap" }} data-testid="project-investigations">
+                {can("investigation.create") && !withdrawn && (
+                  <CreateInvestigationButton projectId={p.id} assessmentId={p.latest_assessment?.id} onCreated={() => { invalidate("/investigations"); invalidate("/dashboard"); }} />
+                )}
+                {canViewInv && linkedInv.data?.length > 0 && (
+                  <span className="small" data-testid="linked-investigations">
+                    <strong>{t("investigations")}:</strong>{" "}
+                    {linkedInv.data.map((inv, i) => (
+                      <span key={inv.id}>{i > 0 && ", "}<Link to={`/investigations/${inv.id}`} data-testid={`linked-investigation-${inv.id}`}>{inv.title}</Link></span>
+                    ))}
+                  </span>
+                )}
+              </div>
+            )}
             <Card title={t("projRiskSectionTitle")} subtitle={t("projRiskSectionSub")}>
               <RiskPanel a={p.latest_assessment} project={p} />
             </Card>

@@ -4,14 +4,16 @@ import json
 import logging
 import os
 import re
+import threading
 from datetime import datetime
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import config
 from app.core.errors import ApiError
 from app.features.auth.models import User
+from app.features.evidence_management import service as evidence_service
 from app.features.evidence_management.models import EvidenceDocument
 from app.features.investigation import service as investigations
 from app.features.ledger import service as ledger
@@ -46,8 +48,9 @@ Respond with a single JSON object and nothing else:
   "verification_questions": [string]}}"""
 
 
-BRIEF_LOCK_CLASS = 8101
 DEDUPE_SECONDS = 15
+_IN_FLIGHT_LOCK = threading.Lock()
+_IN_FLIGHT: set[str] = set()
 
 
 def _age_seconds(iso: str | None) -> float:
@@ -76,7 +79,8 @@ def build_context(db: Session, user: User, inv) -> dict:
     project = project_detail(db, user, inv.project_id)
     assessment = (get_assessment(db, user, inv.risk_assessment_id) if inv.risk_assessment_id
                   else latest_for_project(db, inv.project_id))
-    ev_rows = investigations.detail(db, user, inv.id)["evidence"][:MAX_DOCS]
+    # only the evidence list is needed (detail() would also rebuild notes, history, assessment and project again)
+    ev_rows = evidence_service.list_for_investigation(db, user, inv)[:MAX_DOCS]
     texts = dict(db.execute(select(EvidenceDocument.id, EvidenceDocument.extracted_text)
                             .where(EvidenceDocument.id.in_([e["id"] for e in ev_rows]))).all())
     notes = [n for n in investigations.notes_for(db, inv.id) if n["note_type"] != "SYSTEM_TRANSITION"]
@@ -170,31 +174,43 @@ def generate_brief(db: Session, user: User, investigation_id: str) -> dict:
     key = resolve_key()
     if not key:
         raise ApiError(503, "ANALYSIS_FAILED", "The AI assistant is not configured.")
-    if not db.scalar(text("SELECT pg_try_advisory_xact_lock(:c, hashtext(:i))"), {"c": BRIEF_LOCK_CLASS, "i": inv.id}):
-        raise ApiError(409, "CONFLICT", "An AI draft is already being generated for this case; please wait.")
-    prev = inv.ai_brief_draft or {}
-    if _age_seconds(prev.get("generated_at")) < DEDUPE_SECONDS:
-        return prev
-    ctx = build_context(db, user, inv)
-    input_hash = hashlib.sha256(json.dumps(ctx, sort_keys=True, default=jsonable).encode()).hexdigest()
-    district = ctx["project"]["district_id"]
+    uid, iid = user.id, inv.id
+    with _IN_FLIGHT_LOCK:
+        if iid in _IN_FLIGHT:
+            raise ApiError(409, "CONFLICT", "An AI draft is already being generated for this case; please wait.")
+        _IN_FLIGHT.add(iid)
     try:
-        raw = call_llm(key, SYSTEM_PROMPT, build_prompt(ctx), f"brief_{inv.id}_{input_hash[:12]}")
-        draft, removed = ground(parse_output(raw), allowed_ids(ctx))
-    except ApiError:
-        raise
-    except Exception as exc:
-        log.warning("AI brief failed for %s: %s", inv.id, type(exc).__name__, exc_info=True)
-        db.rollback()
-        ledger.record(db, user.id, "AI_BRIEF_FAILED", "investigation", inv.id,
-                      {"model": config.LLM_MODEL, "input_hash": input_hash, "error": type(exc).__name__}, district)
+        prev = inv.ai_brief_draft or {}
+        if _age_seconds(prev.get("generated_at")) < DEDUPE_SECONDS:
+            return prev
+        ctx = build_context(db, user, inv)
+        input_hash = hashlib.sha256(json.dumps(ctx, sort_keys=True, default=jsonable).encode()).hexdigest()
+        district = ctx["project"]["district_id"]
+        prompt = build_prompt(ctx)
+        allowed = allowed_ids(ctx)
+        # Release the pooled DB connection for the (seconds-long) LLM call; nothing is pending (read-only so far) and
+        # expire_on_commit=False keeps `inv` usable. The session re-acquires a connection when we write the draft.
         db.commit()
-        raise ApiError(503, "ANALYSIS_FAILED", "The AI assistant is unavailable; try again later.")
-    brief = {"label": LABEL, "generated_at": utcnow().isoformat(), "generated_by_user_id": user.id,
-             "model": config.LLM_MODEL, "input_hash": input_hash, **draft, "removed_citations": removed}
-    inv.ai_brief_draft = brief
-    ledger.record(db, user.id, "AI_BRIEF_GENERATED", "investigation", inv.id,
-                  {"model": config.LLM_MODEL, "input_hash": input_hash, "cited": draft["evidence_ids"],
-                   "removed_citations": removed}, district)
-    db.commit()
-    return brief
+        try:
+            raw = call_llm(key, SYSTEM_PROMPT, prompt, f"brief_{iid}_{input_hash[:12]}")
+            draft, removed = ground(parse_output(raw), allowed)
+        except ApiError:
+            raise
+        except Exception as exc:
+            log.warning("AI brief failed for %s: %s", iid, type(exc).__name__, exc_info=True)
+            db.rollback()
+            ledger.record(db, uid, "AI_BRIEF_FAILED", "investigation", iid,
+                          {"model": config.LLM_MODEL, "input_hash": input_hash, "error": type(exc).__name__}, district)
+            db.commit()
+            raise ApiError(503, "ANALYSIS_FAILED", "The AI assistant is unavailable; try again later.")
+        brief = {"label": LABEL, "generated_at": utcnow().isoformat(), "generated_by_user_id": uid,
+                 "model": config.LLM_MODEL, "input_hash": input_hash, **draft, "removed_citations": removed}
+        inv.ai_brief_draft = brief
+        ledger.record(db, uid, "AI_BRIEF_GENERATED", "investigation", iid,
+                      {"model": config.LLM_MODEL, "input_hash": input_hash, "cited": draft["evidence_ids"],
+                       "removed_citations": removed}, district)
+        db.commit()
+        return brief
+    finally:
+        with _IN_FLIGHT_LOCK:
+            _IN_FLIGHT.discard(iid)

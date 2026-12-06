@@ -13,8 +13,8 @@
 .map-tile:hover { box-shadow: var(--shadow); }
 .lvl-1 { --fill: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
 .lvl-2 { --fill: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
-.lvl-3 { --fill: color-mix(in srgb, var(--accent) 44%, var(--surface)); }
-.lvl-4 { --fill: color-mix(in srgb, var(--accent) 70%, var(--surface)); }
+.lvl-3 { --fill: color-mix(in srgb, var(--accent) 56%, var(--surface)); }
+.lvl-4 { --fill: color-mix(in srgb, var(--accent) 80%, var(--surface)); }
 .lvl-5 { --fill: color-mix(in srgb, var(--accent) 92%, #000); }
 .lvl-0 { --fill: repeating-linear-gradient(45deg, var(--paper-3) 0 6px, var(--surface) 6px 12px); }
 .map-tile.lvl-4, .map-tile.lvl-5 { color: #fff; }
@@ -80,3 +80,39 @@
 .map-lead { display: inline-block; margin: 0 0 var(--sp-2); padding: 2px 10px; font-size: var(--fs-sm); font-weight: 600; background: var(--accent-soft); color: var(--maroon, var(--accent)); border-radius: var(--radius-pill); }
 .map-why { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); line-height: 1.5; color: var(--ink-2); }
 .map-top-id { display: block; }
+
+/* consistency */
+.map-actions .btn { justify-content: center; }
+.map-layout { align-items: start; }
+.map-kpis { grid-auto-rows: 1fr; }
+.map-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+/* TABLE-AUDIT: district table fits beside the detail panel without a scroller */
+.map-table-wrap .table { font-size: 13px; }
+.map-table-wrap th, .map-table-wrap td { padding: 8px 6px; }
+.map-table-wrap th { white-space: normal; letter-spacing: 0.03em; line-height: 1.25; vertical-align: bottom; }
+.map-table-wrap td.num { white-space: nowrap; }
+.map-table-wrap tbody th { text-align: left; overflow-wrap: normal; }
+.map-table-wrap .map-linkbtn { min-height: 32px; text-align: left; }
+.map-stage:has(.map-table-wrap) { padding: var(--sp-3); }
+.map-table-wrap th, .map-table-wrap td { padding: 8px 4px; }
+.map-table-wrap th:first-child, .map-table-wrap td:first-child { padding-left: 10px; }
+.map-table-wrap th:last-child, .map-table-wrap td:last-child { padding-right: 10px; }
+.map-table-wrap th { font-size: 11px; }
+.map-table-wrap .table.compact th, .map-table-wrap .table.compact td { padding: 8px 4px; }
+.map-table-wrap .table.compact th:first-child, .map-table-wrap .table.compact td:first-child { padding-left: 10px; }
+.map-table-wrap .table.compact th:last-child, .map-table-wrap .table.compact td:last-child { padding-right: 10px; }
+
+/* no orphan cards + Hindi line-height */
+.map-dist > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+@media (max-width: 560px) { .map-grid > .map-cell:last-child:nth-child(odd) { grid-column: 1 / -1; } }
+.map-tile, .map-tile * { line-height: 1.45; }
+.map-tile .map-tile-name { line-height: 1.3; }
+.map-lead { line-height: 1.5; padding-block: .35rem; border-radius: 14px; }
+
+/* round2: Low/Med/High/Crit mix column must not squeeze */
+.map-table-wrap td:nth-child(5), .map-table-wrap th:nth-child(5) { min-width: 9rem; }
+.map-table-wrap td:nth-child(5) { white-space: nowrap; }
+.map-table-wrap tbody th .map-linkbtn { min-height: 32px; }
+@media (min-width: 1101px) { .map-table-wrap td:nth-child(5), .map-table-wrap th:nth-child(5) { min-width: 8rem; } .map-table-wrap td:nth-child(5) { font-size: 12px; } }
+@media (min-width: 1101px) { .map-table-wrap td:nth-child(5), .map-table-wrap th:nth-child(5) { min-width: 7rem; } }

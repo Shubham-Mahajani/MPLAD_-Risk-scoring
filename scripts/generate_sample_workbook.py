@@ -28,7 +28,7 @@ DISTRICTS = [("Maharashtra", "Panchgangapur District", ["SYN-IA-001", "SYN-IA-00
              ("Karnataka", "Malnadpur District", ["SYN-IA-004"], 13.90, 75.20),
              ("Karnataka", "Tungabhadrapura District", ["SYN-IA-005"], 15.20, 76.40)]
 # Fictional village names (generic Marathi/Kannada style, labelled synthetic wherever shown).
-VILLAGES = ["Kondhwadi", "Sangamwadi", "Ambegad", "Kharadwadi", "Dhamnegaon", "Bhairobawadi", "Hosahalli", "Kerehalli",
+VILLAGES = ["Kondhapur", "Sangamapur", "Ambegad", "Kharadwadi", "Dhamnegaon", "Bhairobawadi", "Hosahalli", "Kerehalli",
             "Gudnapura", "Madhavgad", "Shindewadi", "Nandgaon Khurd", "Basavanahalli", "Halagur", "Pimpalwadi"]
 WORKS = [("Gram Panchayat community hall construction", "Community Infrastructure", "sqm", (120, 400), 18000),
          ("Shivar road CC construction", "Roads", "km", (1, 6), 2400000),

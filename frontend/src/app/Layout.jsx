@@ -7,12 +7,23 @@ import { useLang } from "./lang";
 import { useFetch } from "../shared/hooks";
 import { CommandPalette, HelpButton, LangToggle, NotificationsBell, ProfileMenu, RolesModal, SearchButton, ShortcutsModal, useAttention } from "./TopbarWidgets";
 import { AppFooter, BrandMark, Breadcrumbs, Spinner } from "../shared/ui";
+import ErrorBoundary from "../shared/ErrorBoundary";
 import "../shared/shell.css";
 
 export function SyntheticBanner() {
   const { t } = useLang();
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const sync = () => document.documentElement.style.setProperty("--stack-h", `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => { ro.disconnect(); document.documentElement.style.removeProperty("--stack-h"); };
+  }, []);
   return (
-    <div className="top-stack">
+    <div className="top-stack" ref={ref}>
       <div className="ribbon" aria-hidden="true" />
       <div className="synthetic-banner" data-testid="synthetic-data-banner" role="note">
         <ShieldAlert size={14} aria-hidden="true" />
@@ -122,11 +133,16 @@ export default function Layout() {
     return () => document.removeEventListener("keydown", onKey);
   }, [navOpen]);
 
-  // document title, route announcement and focus to the main heading on route change
+  // document title follows title/lang changes; focus + announce only when the route (pathname) really changes
+  const prevPath = useRef(pathname);
+  const titleRef = useRef(title);
+  titleRef.current = title;
+  useEffect(() => { document.title = `${title} · ${t("appTitle")}`; }, [title, t]);
   useEffect(() => {
-    document.title = `${title} · ${t("appTitle")}`;
-    setAnnounce(`${t("navigated")} ${title}`);
-    if (first.current) { first.current = false; return undefined; }
+    if (first.current) { first.current = false; prevPath.current = pathname; return undefined; }
+    if (prevPath.current === pathname) return undefined;
+    prevPath.current = pathname;
+    setAnnounce(`${t("navigated")} ${titleRef.current}`);
     let tries = 0; let timer;
     const focusHeading = () => {
       const main = document.getElementById("main-content");
@@ -139,15 +155,19 @@ export default function Layout() {
     };
     timer = setTimeout(focusHeading, 80);
     return () => clearTimeout(timer);
-  }, [pathname, title, t]);
+  }, [pathname]);
 
-  // global shortcuts: Ctrl/Cmd+K and "/" search, "?" shortcuts
+  // global shortcuts: Ctrl/Cmd+K always; bare "/" and "?" only when not typing and not disabled (localStorage "mplads.shortcuts.off" = "1")
   useEffect(() => {
     const onKey = (e) => {
-      const tag = (e.target?.tagName || "").toLowerCase();
-      const typing = ["input", "textarea", "select"].includes(tag) || e.target?.isContentEditable;
+      const el = e.target;
+      const tag = (el?.tagName || "").toLowerCase();
+      const typing = ["input", "textarea", "select"].includes(tag) || el?.isContentEditable || el?.getAttribute?.("role") === "textbox" || el?.getAttribute?.("role") === "combobox";
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPaletteOpen(true); return; }
-      if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (typing || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.repeat) return;
+      let off = false;
+      try { off = window.localStorage.getItem("mplads.shortcuts.off") === "1"; } catch { /* ignore */ }
+      if (off) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       if (e.key === "/") { e.preventDefault(); setPaletteOpen(true); }
       else if (e.key === "?") { e.preventDefault(); setShortcutsOpen(true); }
@@ -252,7 +272,7 @@ export default function Layout() {
             <ProfileMenu me={me} onShortcuts={() => setShortcutsOpen(true)} />
           </header>
           <main className="main" id="main-content" data-testid="main-content">
-            <Suspense fallback={<div className="route-loading" aria-busy="true"><Spinner label={t("loadingPage")} /></div>}><Outlet /></Suspense>
+            <ErrorBoundary key={pathname}><Suspense fallback={<div className="route-loading" aria-busy="true"><Spinner label={t("loadingPage")} /></div>}><Outlet /></Suspense></ErrorBoundary>
           </main>
           <AppFooter />
         </div>

@@ -1,18 +1,19 @@
 import { EXTRA_AGENCIES, EXTRA_CONSTITUENCIES, EXTRA_DISTRICTS } from "./world";
 // SYNTHETIC reference data: fictional state, districts, agencies and users. Nothing here is real.
-const J = (id, name, jurisdiction_type, parent, code) => ({
-  id, name, jurisdiction_type, district_code: jurisdiction_type === "DISTRICT" ? code : null, state_code: "SP",
+const J = (id, name, jurisdiction_type, parent, code, state_code = "MH") => ({
+  id, name, jurisdiction_type, district_code: jurisdiction_type === "DISTRICT" ? code : null, state_code,
   parent_jurisdiction_id: parent, is_synthetic: true,
 });
 
 export const JURISDICTIONS = [
-  J("jur-state-sp", "Synthetic Pradesh", "STATE", null),
-  J("jur-d-nandipur", "Nandipur", "DISTRICT", "jur-state-sp", "SP-ND"),
-  J("jur-d-kaveripuram", "Kaveripuram", "DISTRICT", "jur-state-sp", "SP-KV"),
-  J("jur-d-sundarganj", "Sundarganj", "DISTRICT", "jur-state-sp", "SP-SG"),
-  J("jur-c-nandipur-north", "Nandipur North", "CONSTITUENCY", "jur-d-nandipur"),
-  J("jur-c-kaveripuram-central", "Kaveripuram Central", "CONSTITUENCY", "jur-d-kaveripuram"),
-  ...EXTRA_DISTRICTS.map((d) => J(d.id, d.name, "DISTRICT", "jur-state-sp", d.code)),
+  J("jur-state-maharashtra", "Maharashtra", "STATE", null),
+  J("jur-state-karnataka", "Karnataka", "STATE", null, undefined, "KA"),
+  J("jur-d-panchgangapur", "Panchgangapur", "DISTRICT", "jur-state-maharashtra", "SYN-MH-PGP"),
+  J("jur-d-godavarwadi", "Godavarwadi", "DISTRICT", "jur-state-maharashtra", "SYN-MH-GDW"),
+  J("jur-d-malnadpur", "Malnadpur", "DISTRICT", "jur-state-karnataka", "SYN-KA-MLN", "KA"),
+  J("jur-c-panchgangapur", "Panchgangapur Lok Sabha Constituency (Synthetic)", "CONSTITUENCY", "jur-d-panchgangapur"),
+  J("jur-c-godavarwadi", "Godavarwadi Lok Sabha Constituency (Synthetic)", "CONSTITUENCY", "jur-d-godavarwadi"),
+  ...EXTRA_DISTRICTS.map((d) => J(d.id, d.name, "DISTRICT", d.state === "KA" ? "jur-state-karnataka" : "jur-state-maharashtra", d.code, d.state === "KA" ? "KA" : "MH")),
   ...EXTRA_CONSTITUENCIES.map((c) => J(c.id, c.name, "CONSTITUENCY", c.parent)),
 ];
 export const jur = (id) => JURISDICTIONS.find((j) => j.id === id);
@@ -23,11 +24,11 @@ const A = (n, name, agency_type, district_id) => ({
   registration_reference: `SYN/REG/${1000 + n}`, is_active: true, is_synthetic: true,
 });
 export const AGENCIES = [
-  A(1, "Nandipur Public Works Division", "PWD", "jur-d-nandipur"),
-  A(2, "Nandipur Rural Energy Cell", "ENERGY", "jur-d-nandipur"),
-  A(3, "Kaveripuram Water Supply Board", "WATER", "jur-d-kaveripuram"),
-  A(4, "Kaveripuram Works Department", "PWD", "jur-d-kaveripuram"),
-  A(5, "Sundarganj Block Development Works", "BLOCK", "jur-d-sundarganj"),
+  A(1, "Panchgangapur Zilla Parishad Public Works Division", "PWD", "jur-d-panchgangapur"),
+  A(2, "Panchgangapur Rural Energy Cell", "ENERGY", "jur-d-panchgangapur"),
+  A(3, "Godavarwadi Zilla Parishad Rural Water Supply Division", "WATER", "jur-d-godavarwadi"),
+  A(4, "Godavarwadi Panchayat Samiti Works Office", "PWD", "jur-d-godavarwadi"),
+  A(5, "Malnadpur Zilla Panchayat Engineering Division", "BLOCK", "jur-d-malnadpur"),
   ...EXTRA_AGENCIES.map((a) => A(...a)),
 ];
 export const agency = (id) => AGENCIES.find((a) => a.id === id) || null;
@@ -39,18 +40,18 @@ const U = (id, email, display_name, role, jids, agency_id = null, last = "2026-1
 
 // One signed-in user per role (what /auth/me returns in preview).
 export const ME_BY_ROLE = {
-  MP_OFFICE: U("usr-mp", "mp.office@synthetic.example", "Asha Verma (MP Office, synthetic)", "MP_OFFICE", ["jur-c-nandipur-north", "jur-c-anandgarh-east"]),
-  DISTRICT_AUTHORITY: U("usr-da", "da.nandipur@synthetic.example", "Rohan Iyer (District Authority, synthetic)", "DISTRICT_AUTHORITY", ["jur-d-nandipur", "jur-d-anandgarh"]),
-  DISTRICT_AUDITOR: U("usr-aud", "auditor@synthetic.example", "Meera Nair (District Auditor, synthetic)", "DISTRICT_AUDITOR", ["jur-d-nandipur", "jur-d-kaveripuram", "jur-d-ratnapura"]),
+  MP_OFFICE: U("usr-mp", "mp.office@synthetic.example", "Asha Deshmukh (MP Office, synthetic)", "MP_OFFICE", ["jur-c-panchgangapur", "jur-c-bhimatheer"]),
+  DISTRICT_AUTHORITY: U("usr-da", "da.panchgangapur@synthetic.example", "Rohan Kulkarni (District Authority, synthetic)", "DISTRICT_AUTHORITY", ["jur-d-panchgangapur", "jur-d-bhimatheer"]),
+  DISTRICT_AUDITOR: U("usr-aud", "auditor@synthetic.example", "Meera Joshi (District Auditor, synthetic)", "DISTRICT_AUDITOR", ["jur-d-panchgangapur", "jur-d-godavarwadi", "jur-d-sahyadrigad"]),
   IMPLEMENTING_AGENCY: U("usr-ia", "ia.pwd@synthetic.example", "Kabir Shah (Implementing Agency, synthetic)", "IMPLEMENTING_AGENCY", [], "agy-1"),
   PLATFORM_ADMIN: U("usr-adm", "admin@synthetic.example", "Priya Menon (Platform Admin, synthetic)", "PLATFORM_ADMIN", []),
 };
 
 export const USERS = [
   ...Object.values(ME_BY_ROLE),
-  U("usr-da2", "da.kaveripuram@synthetic.example", "Sunita Rao (District Authority, synthetic)", "DISTRICT_AUTHORITY", ["jur-d-kaveripuram"], null, "2026-12-03T14:30:00Z"),
+  U("usr-da2", "da.godavarwadi@synthetic.example", "Sunita Gowda (District Authority, synthetic)", "DISTRICT_AUTHORITY", ["jur-d-godavarwadi"], null, "2026-12-03T14:30:00Z"),
   U("usr-ia2", "ia.water@synthetic.example", "Imran Qureshi (Implementing Agency, synthetic)", "IMPLEMENTING_AGENCY", [], "agy-3", "2026-12-01T08:05:00Z"),
   { ...U("usr-new", "new.joiner@synthetic.example", "New Joiner (awaiting access, synthetic)", null, [], null, null) },
-  { ...U("usr-old", "former.auditor@synthetic.example", "Former Auditor (deactivated, synthetic)", "DISTRICT_AUDITOR", ["jur-d-sundarganj"], null, "2026-06-11T11:00:00Z"), is_active: false },
+  { ...U("usr-old", "former.auditor@synthetic.example", "Former Auditor (deactivated, synthetic)", "DISTRICT_AUDITOR", ["jur-d-malnadpur"], null, "2026-06-11T11:00:00Z"), is_active: false },
 ];
 export { jref };

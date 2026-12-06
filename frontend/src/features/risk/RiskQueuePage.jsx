@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useMemo, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, ChevronRight, Play, Settings2 } from "lucide-react";
 import { errorMessage, useApi } from "../../shared/api";
@@ -11,8 +11,8 @@ import { useLang } from "../../app/lang";
 import { labelReviewPriority, labelRiskBand } from "../../shared/constants";
 import CoveragePips from "./CoveragePips";
 import ConfigPanel from "./ConfigPanel";
-import ExportQueueButton from "../reports/ExportQueueButton";
 import CreateInvestigationButton from "../investigations/CreateInvestigationButton";
+import ExportQueueButton from "../reports/ExportQueueButton";
 import "./panel.css";
 import "./queue.css";
 
@@ -31,41 +31,56 @@ function Score({ item, t }) {
   const partial = item.status === "INSUFFICIENT_DATA" || item.risk_band === "NOT_ASSESSED";
   const n = Number(v);
   return (
-    <span className={partial ? "rq-partial" : undefined} title={`${n.toFixed(1)} / 100`}>
+    <span className={`rq-score${partial ? " rq-partial" : ""}`} title={`${n.toFixed(1)} / 100`}>
       <span className="scorewrap">
+        <span className="num rq-score-num">{n.toFixed(1)}</span>
         <span className="scorebar"><span className="scorebar-fill" style={{ width: `${Math.max(0, Math.min(100, n))}%` }} /></span>
-        <span className="num small">{n.toFixed(1)}</span>
       </span>
       {partial && <span className="rq-partial-label" data-testid="partial-score-label">{t("riskPartialScore")}</span>}
     </span>
   );
 }
 
-const QueueRow = memo(function QueueRow({ item, rank, open, onToggle, onPrefetch, signalLabel, lang, t, canCreate }) {
+// number of visible table columns (CSS hides Signals < 1366px, District + Coverage < 768px)
+function useColCount() {
+  const calc = () => (typeof window === "undefined" ? 7 : window.innerWidth >= 1366 ? 7 : window.innerWidth >= 768 ? 6 : 4);
+  const [n, setN] = useState(calc);
+  useEffect(() => {
+    const on = () => setN(calc());
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return n;
+}
+
+const QueueRow = memo(function QueueRow({ item, rank, open, onToggle, onPrefetch, signalLabel, lang, t, cols }) {
   const p = item.project;
   const toggle = () => onToggle(item.id);
   const detailId = `queue-detail-${item.id}`;
+  const canInvestigate = useCan()("investigation.create");
   return (
     <Fragment>
-      <tr className="clickable" onClick={toggle} data-testid={`queue-row-${p.source_project_id}`}>
-        <td className="right num">
-          <button type="button" className="rq-toggle" aria-expanded={open} aria-controls={open ? detailId : undefined}
-            aria-label={t("rqToggleAria", { action: t(open ? "rqHide" : "rqShow"), title: p.title })}
-            onClick={(e) => { e.stopPropagation(); toggle(); }} data-testid={`queue-toggle-${p.source_project_id}`}>
-            {open ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
-          </button>
-          <span className="rq-rank">{rank}</span>
+      <tr className={`clickable rq-row${open ? " is-open" : ""}`} onClick={toggle} data-testid={`queue-row-${p.source_project_id}`}>
+        <td className="rq-c-rank">
+          <span className="rq-rankcell">
+            <button type="button" className="rq-toggle" aria-expanded={open} aria-controls={open ? detailId : undefined}
+              aria-label={t("rqToggleAria", { action: t(open ? "rqHide" : "rqShow"), title: p.title })}
+              onClick={(e) => { e.stopPropagation(); toggle(); }} data-testid={`queue-toggle-${p.source_project_id}`}>
+              {open ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
+            </button>
+            <span className="rq-rank num">{rank}</span>
+          </span>
         </td>
-        <td>
-          <Link to={`/projects/${item.project_id}`} className="row-link" onClick={(e) => e.stopPropagation()} onMouseEnter={() => onPrefetch(item.project_id)} onFocus={() => onPrefetch(item.project_id)} data-testid={`queue-project-link-${p.source_project_id}`}>{p.title}</Link>
-          <div className="small muted" title={t("rqAssessedTitle", { when: formatDateTime(item.assessed_at) })}><span className="mono">{p.source_project_id}</span>{p.category ? ` · ${humanize(p.category)}` : ""}</div>
+        <td className="rq-c-project">
+          <Link to={`/projects/${item.project_id}`} className="row-link rq-title" title={p.title} onClick={(e) => e.stopPropagation()} onMouseEnter={() => onPrefetch(item.project_id)} onFocus={() => onPrefetch(item.project_id)} data-testid={`queue-project-link-${p.source_project_id}`}>{p.title}</Link>
+          <div className="small muted rq-meta" title={t("rqAssessedTitle", { when: formatDateTime(item.assessed_at) })}><span className="mono">{p.source_project_id}</span>{p.category ? ` · ${humanize(p.category)}` : ""}<span className="rq-meta-dist">{` · ${p.district_name}`}</span></div>
         </td>
-        <td className="rq-c-district">{p.district_name}</td>
-        <td><RiskBadge band={item.risk_band} /><div className="small muted">{labelReviewPriority(item.risk_band, lang) || item.review_priority}</div></td>
-        <td><Score item={item} t={t} /></td>
-        <td><CoveragePips compact detectors={item.detectors} coverage={item.coverage_score} completeness={item.data_completeness?.score} partial={item.status === "INSUFFICIENT_DATA" || item.risk_band === "NOT_ASSESSED"} />
-          <div className="small muted num">{pct(item.coverage_score)} / {pct(item.data_completeness?.score)}</div></td>
-        <td>
+        <td className="rq-c-district" title={p.district_name}>{p.district_name}</td>
+        <td className="rq-c-band"><RiskBadge band={item.risk_band} /><div className="small muted rq-prio">{labelReviewPriority(item.risk_band, lang) || item.review_priority}</div></td>
+        <td className="rq-c-score"><Score item={item} t={t} /></td>
+        <td className="rq-c-cov"><CoveragePips compact detectors={item.detectors} coverage={item.coverage_score} completeness={item.data_completeness?.score} partial={item.status === "INSUFFICIENT_DATA" || item.risk_band === "NOT_ASSESSED"} />
+          <div className="small muted num rq-cov-text">{pct(item.coverage_score)} / {pct(item.data_completeness?.score)}</div></td>
+        <td className="rq-c-signals">
           {item.triggered_signals.length
             ? <span className="rq-chips" title={item.triggered_signals.map(signalLabel).join(", ")}>
                 {item.triggered_signals.slice(0, 2).map((s) => <Badge key={s} tone="warn">{signalLabel(s)}</Badge>)}
@@ -75,7 +90,12 @@ const QueueRow = memo(function QueueRow({ item, rank, open, onToggle, onPrefetch
         </td>
       </tr>
       {open && (
-        <tr className="expand" id={detailId}><td colSpan={7}>
+        <tr className="expand rq-expand" id={detailId}><td colSpan={cols}>
+          {item.triggered_signals.length > 0 && (
+            <div className="rq-detail-signals" aria-label={item.triggered_signals.map(signalLabel).join(", ")}>
+              {item.triggered_signals.map((s) => <Badge key={s} tone="warn">{signalLabel(s)}</Badge>)}
+            </div>
+          )}
           <div className="rq-detail" data-testid="queue-row-detail">
             {item.detectors.map((d) => (
               <div className="rq-detail-row" key={d.detector_type} data-testid={`detector-${d.detector_type}`}>
@@ -87,7 +107,7 @@ const QueueRow = memo(function QueueRow({ item, rank, open, onToggle, onPrefetch
           </div>
           {item.limitations.length > 0 && <ul className="caveats small" data-testid="queue-limitations">{item.limitations.map((l, i) => <li key={`${i}-${l}`}>{l}</li>)}</ul>}
           <p className="small muted">{t("rqRowGuardrail")}</p>
-          {canCreate && <CreateInvestigationButton projectId={item.project_id} assessmentId={item.id} />}
+          {canInvestigate && <CreateInvestigationButton projectId={item.project_id} assessmentId={item.id} onCreated={() => { invalidate("/investigations"); invalidate("/dashboard"); }} />}
         </td></tr>
       )}
     </Fragment>
@@ -107,6 +127,7 @@ export default function RiskQueuePage() {
   const [runInfo, setRunInfo] = useState(null);
   const [runError, setRunError] = useState(null);
   const [cfgOpen, setCfgOpen] = useState(false);
+  const cols = useColCount();
   const prefetch = usePrefetch();
   const onPrefetch = useCallback((id) => prefetch(`/projects/${id}`), [prefetch]);
   const onToggle = useCallback((id) => setOpen((o) => (o === id ? null : id)), []);
@@ -221,11 +242,12 @@ export default function RiskQueuePage() {
                   placeholder={t("rqAllDistrictsScope")} options={districts.map((d) => ({ value: d.id, label: d.name }))} />}
               </FormField>
             )}
-            <FormField label={t("rqSignalFilter")} hint={t("rqSignalFilterHint")}>
-              {(p) => <Select {...p} value={signal} onChange={(e) => setF({ signal: e.target.value, page })} data-testid="queue-signal-filter"
+            <FormField label={t("rqSignalFilter")}>
+              {(p) => <Select {...p} aria-describedby="rq-signal-note" value={signal} onChange={(e) => setF({ signal: e.target.value, page })} data-testid="queue-signal-filter"
                 placeholder={t("rqAnySignal")} options={signalOptions} />}
             </FormField>
           </FilterBar>
+          <p className="rq-filter-note small muted" id="rq-signal-note">{t("rqSignalFilterHint")}</p>
 
           {!result && !error && <Skeleton lines={6} height={44} testId="queue-loading" />}
           {emptyNoFilter && (
@@ -237,14 +259,18 @@ export default function RiskQueuePage() {
           {result && result.meta.total > 0 && rows.length === 0 && <Empty title={t("rqNoSignalMatchTitle")} testId="queue-no-signal-match">{t("rqNoSignalMatchBody")}</Empty>}
           {rows.length > 0 && (
             <DataTable className="rq-table" caption={t("rqTableCaption")} testId="risk-queue-table">
+              <colgroup>
+                <col className="rq-col-rank" /><col className="rq-col-project" /><col className="rq-col-district" /><col className="rq-col-band" />
+                <col className="rq-col-score" /><col className="rq-col-cov" /><col className="rq-col-signals" />
+              </colgroup>
               <thead><tr>
-                <th className="right">#</th><th>{t("rqColProject")}</th><th>{t("projColDistrict")}</th><th>{t("rqColBandPriority")}</th><th>{t("rqColScore")}</th>
-                <th title={t("rqColCovTitle")}>{t("rqColCovShort")}</th><th>{t("rqColSignals")}</th>
+                <th className="rq-c-rank">#</th><th className="rq-c-project">{t("rqColProject")}</th><th className="rq-c-district">{t("projColDistrict")}</th><th className="rq-c-band">{t("rqColBandPriority")}</th><th className="rq-c-score">{t("rqColScore")}</th>
+                <th className="rq-c-cov" title={t("rqColCovTitle")}>{t("rqColCovShort")}</th><th className="rq-c-signals">{t("rqColSignals")}</th>
               </tr></thead>
               <tbody>
                 {rows.map((it, i) => (
                   <QueueRow key={it.id} item={it} rank={(result.meta.page - 1) * result.meta.page_size + i + 1}
-                    open={open === it.id} onToggle={onToggle} onPrefetch={onPrefetch} signalLabel={signalLabel} lang={lang} t={t} canCreate={can("investigation.create")} />
+                    open={open === it.id} onToggle={onToggle} onPrefetch={onPrefetch} signalLabel={signalLabel} lang={lang} t={t} cols={cols} />
                 ))}
               </tbody>
             </DataTable>

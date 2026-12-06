@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { errorMessage, useApi } from "../../shared/api";
-import { ErrorNote, Tag, formatDateTime, humanize } from "../../shared/ui";
+import { ErrorNote, Tag, formatDateTime, humanize, Select } from "../../shared/ui";
 import { useCan, useMe } from "../../app/MeContext";
 import { NOTE_TYPES, OUTCOMES, invStatusTone, outcomeTone } from "./labels";
 
@@ -84,9 +84,9 @@ export function NotesTimeline({ inv, evidence, onDone }) {
       {can("investigation.note") && inv.investigation_status !== "CLOSED" && (
         <form className="panel form-grid" onSubmit={submit} data-testid="note-form">
           <label className="field"><span>Type</span>
-            <select value={form.note_type} onChange={(e) => setForm((f) => ({ ...f, note_type: e.target.value }))} data-testid="note-type-select">
+            <Select value={form.note_type} onChange={(e) => setForm((f) => ({ ...f, note_type: e.target.value }))} data-testid="note-type-select">
               {NOTE_TYPES.map((t) => <option key={t} value={t}>{humanize(t)}</option>)}
-            </select></label>
+            </Select></label>
           <div />
           <label className="field span-2"><span>Note</span>
             <textarea required rows={3} maxLength={10000} value={form.note_text} onChange={(e) => setForm((f) => ({ ...f, note_text: e.target.value }))} data-testid="note-text-input" /></label>
@@ -143,10 +143,10 @@ export function OutcomePanel({ inv, onDone }) {
     <form className="panel form-grid" onSubmit={submit} data-testid="outcome-form">
       <h2 className="panel-title span-2">Record outcome & close</h2>
       <label className="field span-2"><span>Outcome</span>
-        <select required value={form.outcome} onChange={set("outcome")} data-testid="outcome-select">
+        <Select required value={form.outcome} onChange={set("outcome")} data-testid="outcome-select">
           <option value="">Select outcome</option>
           {OUTCOMES.map((o) => <option key={o} value={o}>{humanize(o)}</option>)}
-        </select></label>
+        </Select></label>
       <label className="field span-2"><span>Decision rationale (min. 10 characters)</span>
         <textarea required minLength={10} rows={4} value={form.decision_rationale} onChange={set("decision_rationale")} data-testid="outcome-rationale-input" /></label>
       <label className="field span-2"><span>Follow-up actions</span>

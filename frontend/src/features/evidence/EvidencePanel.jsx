@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Download, ShieldCheck, Upload } from "lucide-react";
 import { errorMessage, useApi } from "../../shared/api";
+import { invalidate, useFetch } from "../../shared/hooks";
 import { ErrorNote, Spinner, Tag, formatDateTime } from "../../shared/ui";
 import { useCan } from "../../app/MeContext";
 import "./evidence.css";
@@ -31,6 +32,7 @@ export async function saveBlob(api, url, fallbackName, params) {
 
 function UploadForm({ projectId, investigationId, onDone }) {
   const api = useApi();
+  const canAttach = useCan()("investigation.view");
   const [form, setForm] = useState({ document_type: "", source_description: "", document_date: "", attach: Boolean(investigationId) });
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -42,7 +44,7 @@ function UploadForm({ projectId, investigationId, onDone }) {
     fd.append("file", file);
     fd.append("document_type", form.document_type);
     if (projectId) fd.append("project_id", projectId);
-    if (investigationId && form.attach) fd.append("investigation_id", investigationId);
+    if (investigationId && canAttach && form.attach) fd.append("investigation_id", investigationId);
     if (form.source_description) fd.append("source_description", form.source_description);
     if (form.document_date) fd.append("document_date", form.document_date);
     setBusy(true);
@@ -63,7 +65,7 @@ function UploadForm({ projectId, investigationId, onDone }) {
         <input required minLength={2} maxLength={100} value={form.document_type} onChange={set("document_type")} placeholder="e.g. Measurement book" data-testid="evidence-type-input" /></label>
       <label className="field"><span>Document date</span><input type="date" value={form.document_date} onChange={set("document_date")} data-testid="evidence-date-input" /></label>
       <label className="field"><span>Source / description</span><input value={form.source_description} onChange={set("source_description")} data-testid="evidence-source-input" /></label>
-      {investigationId && <label className="small"><input type="checkbox" checked={form.attach} onChange={set("attach")} data-testid="evidence-attach-case-checkbox" /> Attach to this case (hidden from agencies)</label>}
+      {investigationId && canAttach && <label className="small"><input type="checkbox" checked={form.attach} onChange={set("attach")} data-testid="evidence-attach-case-checkbox" /> Attach to this case (hidden from agencies)</label>}
       <button className="btn btn-primary" disabled={busy || !file} data-testid="evidence-upload-btn"><Upload size={14} /> {busy ? "Hashing & storing…" : "Upload"}</button>
       <div style={{ gridColumn: "1 / -1" }}><ErrorNote error={error} testId="evidence-upload-error" /></div>
     </form>
@@ -76,7 +78,7 @@ function EvidenceRow({ e, onVerify, onDownload, canVerify, busy }) {
       <td><strong>{e.original_filename}</strong><div className="small muted">{e.document_type} · {formatDateTime(e.uploaded_at)}</div>
         {e.investigation_id && <Tag tone="info">Case evidence</Tag>}</td>
       <td>{e.has_file ? <Tag tone="ok" testId={`evidence-stored-${e.id}`}>File stored</Tag> : <Tag tone="warn" testId={`evidence-reference-${e.id}`}>Reference only</Tag>}</td>
-      <td className="ev-fp" data-testid={`evidence-sha-${e.id}`}>{e.sha256 || <span className="muted">No fingerprint</span>}</td>
+      <td className="ev-fp" title={e.sha256 || undefined} data-testid={`evidence-sha-${e.id}`}>{e.sha256 || <span className="muted">No fingerprint</span>}</td>
       <td>{e.last_verify_status ? <><Tag tone={VERIFY_TONE[e.last_verify_status]} testId={`evidence-verify-status-${e.id}`}>{e.last_verify_status}</Tag><div className="small muted">{formatDateTime(e.last_verified_at)}</div></> : <span className="small muted">Not checked</span>}</td>
       <td><div className="ev-actions">
         {e.has_file && <button className="btn btn-ghost" onClick={() => onDownload(e)} data-testid={`evidence-download-${e.id}`}><Download size={12} /> Download</button>}
@@ -89,24 +91,25 @@ function EvidenceRow({ e, onVerify, onDownload, canVerify, busy }) {
 export default function EvidencePanel({ projectId, investigationId, onChange }) {
   const api = useApi();
   const can = useCan();
-  const [items, setItems] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
+  const [result, setResult] = useState(null);
 
-  const load = useCallback(() => {
-    const params = { page_size: 100 };
-    if (projectId) params.project_id = projectId;
-    else if (investigationId) params.investigation_id = investigationId;
-    api.get("/evidence", { params }).then((r) => {
-      const rows = r.data.data.filter((e) => !investigationId || !e.investigation_id || e.investigation_id === investigationId);
-      setItems(rows);
-    }).catch((e) => setError(errorMessage(e)));
-  }, [api, projectId, investigationId]);
-  useEffect(load, [load]);
+  // Through the shared SWR cache: deduped, no double request, and mutations refresh via invalidate("/evidence").
+  const params = { page_size: 100 };
+  if (projectId) params.project_id = projectId;
+  else if (investigationId) params.investigation_id = investigationId;
+  const res = useFetch("/evidence", params);
+  const items = useMemo(
+    () => (res.data ? res.data.filter((e) => !investigationId || !e.investigation_id || e.investigation_id === investigationId) : null),
+    [res.data, investigationId]
+  );
+  useEffect(() => { if (res.error) setError(res.error); }, [res.error]);
+  const load = () => invalidate("/evidence");
 
   const verify = async (e) => {
     setBusy(e.id);
-    try { await api.post(`/evidence/${e.id}/verify`); load(); } catch (err) { setError(errorMessage(err)); } finally { setBusy(null); }
+    try { const r = await api.post(`/evidence/${e.id}/verify`); setResult({ id: e.id, name: e.original_filename, ...r.data.data }); load(); } catch (err) { setError(errorMessage(err)); } finally { setBusy(null); }
   };
   const download = (e) => saveBlob(api, `/evidence/${e.id}/download`, e.original_filename).catch((err) => setError(errorMessage(err)));
   const refresh = () => { load(); onChange?.(); };
@@ -115,7 +118,14 @@ export default function EvidencePanel({ projectId, investigationId, onChange }) 
     <div className="panel" data-testid="evidence-panel">
       <p className="small muted">SHA-256 proves the stored bytes are unchanged since upload. It does not prove a document is truthful or authentic.</p>
       <ErrorNote error={error} testId="evidence-error" />
-      {!items ? <Spinner /> : items.length === 0 ? <p className="muted small" data-testid="evidence-empty">No evidence recorded yet.</p> : (
+      {result && (
+        <div className={result.status === "MATCH" ? "notice ok" : "error-note"} role="status" data-testid="evidence-verify-result">
+          <strong>{result.name}: {result.status}</strong>
+          {result.status !== "MATCH" && <div className="mono small">Recorded {result.recorded_sha256 || "none"} / computed {result.computed_sha256 || "none"}</div>}
+          <div className="small">{result.note}</div>
+        </div>
+      )}
+      {!items ? (error ? null : <Spinner />) : items.length === 0 ? <p className="muted small" data-testid="evidence-empty">No evidence recorded yet.</p> : (
         <div className="table-wrap"><table className="table compact" data-testid="evidence-table">
           <thead><tr><th>Document</th><th>Status</th><th>SHA-256</th><th>Integrity</th><th /></tr></thead>
           <tbody>{items.map((e) => <EvidenceRow key={e.id} e={e} onVerify={verify} onDownload={download} canVerify={can("evidence.verify") && e.has_file} busy={busy} />)}</tbody>

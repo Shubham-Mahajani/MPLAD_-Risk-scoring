@@ -64,3 +64,20 @@
 @media (min-width: 560px) and (max-width: 1099px) {
   .kpi-wrap[data-n="6"] .stat-grid, .kpi-wrap[data-n="4"] .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* consistency: quick actions equal size, centred label; side-by-side cards top-aligned */
+.quick .btn { justify-content: center; text-align: center; min-height: 44px; }
+.dash-grid { align-items: stretch; }
+.dash-hero { padding: var(--sp-4) var(--sp-5); }
+.dash { gap: var(--sp-4); }
+
+/* no orphan cards: 2-up lists span the last odd item; header stacks on narrow cards */
+.legend { grid-template-columns: 1fr; }
+.quick { grid-template-columns: 1fr; }
+@media (min-width: 480px) {
+  .legend, .quick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .legend > li:last-child:nth-child(odd), .quick > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+.dash .card-head { flex-wrap: wrap; }
+.dash .card-head > div:first-child { flex: 1 1 9rem; min-width: 0; }
+.dash .card-head .panel-title { overflow-wrap: break-word; }

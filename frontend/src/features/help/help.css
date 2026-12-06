@@ -58,7 +58,7 @@
 .hc-det p { margin: 0 0 var(--sp-2); font-size: var(--fs-md); }
 .hc-det .hc-list { font-size: var(--fs-md); }
 .hc-limit { color: var(--ink-2); border-top: 1px solid var(--line-soft); padding-top: var(--sp-2); margin-top: var(--sp-2) !important; font-style: italic; }
-.hc-formula { font-family: var(--mono); font-size: var(--fs-sm); background: var(--paper-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--sp-3); margin: var(--sp-2) 0; overflow-x: auto; white-space: pre; line-height: 1.6; max-width: 100%; }
+.hc-formula { font-family: var(--mono); font-size: var(--fs-sm); background: var(--paper-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--sp-3); margin: var(--sp-2) 0; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; max-width: 100%; }
 
 /* definition lists */
 .hc-defs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-3); margin: var(--sp-3) 0; }
@@ -71,7 +71,17 @@
 .hc-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-3); margin: var(--sp-4) 0; }
 .hc-roles .card p { margin: 0; font-size: var(--fs-md); }
 .hc-matrix { margin: var(--sp-4) 0; }
-.hc-matrix th[scope="row"] { font-weight: 500; min-width: 220px; text-align: left; background: var(--surface); }
+.hc-matrix th[scope="row"] { font-weight: 500; min-width: 150px; text-align: left; background: var(--surface); }
+.hc-matrix .table { table-layout: auto; }
+.hc-matrix th[scope="row"] { white-space: normal; overflow-wrap: normal; }
+.hc-matrix .table th, .hc-matrix .table td { padding-left: 8px; padding-right: 8px; }
+.hc-matrix .table thead th { white-space: normal; letter-spacing: 0.04em; line-height: 1.25; vertical-align: bottom; overflow-wrap: normal; word-break: normal; }
+.hc-matrix .table thead th.hc-c { min-width: 74px; }
+.hc-matrix .table caption { padding-left: 8px; }
+@media (max-width: 1100px) {
+  .hc-matrix { background: linear-gradient(to right, var(--surface) 30%, transparent), linear-gradient(to left, var(--surface) 30%, transparent), linear-gradient(to right, rgba(0,0,0,.14), transparent), linear-gradient(to left, rgba(0,0,0,.14), transparent); background-position: left center, right center, left center, right center; background-repeat: no-repeat; background-size: 40px 100%, 40px 100%, 14px 100%, 14px 100%; background-attachment: local, local, scroll, scroll; }
+  .hc-matrix th[scope="row"] { min-width: 170px; position: sticky; left: 0; z-index: 1; }
+}
 .hc-c { text-align: center; }
 .hc-yes { color: var(--ok); }
 .hc-no { color: var(--muted); }
@@ -153,3 +163,25 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); padding: 2px 8px; borde
   .hc-section.is-target, .hc-section:target { background: none; box-shadow: none; }
   .hc-calc-out { position: static; }
 }
+
+/* table-fit: ds.css .table td{overflow-wrap:anywhere} lets auto-layout squeeze columns to a few chars; break-word keeps min-content at the longest word. Ids/hashes may still break. */
+.hc-matrix .table td,
+[data-testid="help-page"] .table td { overflow-wrap: break-word; }
+.hc-matrix .table td.mono, .hc-matrix .table td .hash, .hc-matrix .ev-fp,
+[data-testid="help-page"] .table td.mono, [data-testid="help-page"] .table td .hash, [data-testid="help-page"] .ev-fp { overflow-wrap: anywhere; }
+
+/* step cards: never let a child push past the card */
+.hc-step { min-width: 0; }
+.hc-step > * { min-width: 0; max-width: 100%; overflow-wrap: break-word; }
+.hc-step-who { letter-spacing: 0.04em; }
+@media (min-width: 1101px) and (max-width: 1500px) {
+  .hc-flow:not(.hc-flow-4) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hc-flow:not(.hc-flow-4) > .hc-step:nth-child(3n)::after { display: none; }
+}
+
+/* no orphan cards + narrow matrix headers */
+.hc-defs > div:last-child:nth-child(odd), .hc-roles > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.hc-defs, .hc-roles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hc-defs-wide { grid-template-columns: 1fr; }
+@media (max-width: 640px) { .hc-defs, .hc-roles { grid-template-columns: 1fr; } }
+.hc-matrix .table thead th, th.hc-keys { white-space: normal; min-width: 6rem; }

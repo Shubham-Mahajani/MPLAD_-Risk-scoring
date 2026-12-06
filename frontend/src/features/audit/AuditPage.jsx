@@ -1,11 +1,11 @@
 import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, ChevronRight, ShieldCheck } from "lucide-react";
-import { useDebounced, useFetch, useUrlFilters } from "../../shared/hooks";
+import { invalidate, useDebounced, useFetch, useUrlFilters } from "../../shared/hooks";
 import { Card, DataTable, Empty, ErrorNote, FilterBar, PageHeader, Pager, Select, Skeleton, TopProgress, formatDateTime, humanize } from "../../shared/ui";
 import { auditActionLabel, auditActionOptions, labelRole } from "../../shared/constants";
-import { useCan, useMe } from "../../app/MeContext";
 import { errorMessage, useApi } from "../../shared/api";
+import { useCan, useMe } from "../../app/MeContext";
 import { useLang } from "../../app/lang";
 import "./audit.css";
 
@@ -40,33 +40,31 @@ function EntityCell({ type, id, lang }) {
   );
 }
 
-function VerifyChain({ t }) {
+function VerifyChain() {
   const api = useApi();
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState(null);
-  const [error, setError] = useState(null);
+  const [err, setErr] = useState(null);
   const run = async () => {
-    setBusy(true); setError(null);
-    try { setRes((await api.get("/audit-events/verify")).data.data); } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+    setBusy(true); setErr(null);
+    try { setRes((await api.get("/audit-events/verify")).data.data); invalidate("/audit-events"); } catch (e) { setRes(null); setErr(errorMessage(e)); } finally { setBusy(false); }
   };
   return (
-    <span className="audit-verify" data-testid="audit-verify">
-      <button type="button" className="btn btn-ghost" onClick={run} disabled={busy} data-testid="audit-verify-btn">
-        <ShieldCheck size={14} /> {busy ? t("audVerifying") : t("audVerifyBtn")}
-      </button>
-      {res && (
-        <span className={`notice ${res.valid ? "ok" : "crit"}`} role="status" data-testid="audit-verify-result">
-          {res.valid ? t("audVerifyValid", { n: res.checked_events }) : t("audVerifyBroken", { id: res.first_broken_event_id, n: res.checked_events })}
-        </span>
-      )}
-      <ErrorNote error={error} testId="audit-verify-error" />
-    </span>
+    <div className="audit-verify" data-testid="audit-verify" style={{ margin: "0 0 12px" }}>
+      <button type="button" className="btn btn-ghost" onClick={run} disabled={busy} data-testid="audit-verify-btn"><ShieldCheck size={14} aria-hidden="true" /> {busy ? "Verifying…" : "Verify audit chain"}</button>
+      <div aria-live="polite">
+        {res && (res.valid
+          ? <p className="notice ok" data-testid="audit-verify-ok">Chain intact: {res.checked_events} events checked across all districts, no break found. Verified {formatDateTime(res.verified_at)}. {res.note}</p>
+          : <p className="error-note" data-testid="audit-verify-broken">Chain broken: first mismatch at event {res.first_broken_event_id}{res.first_broken_sequence != null ? ` (sequence ${res.first_broken_sequence})` : ""}{res.first_broken_at ? `, ${formatDateTime(res.first_broken_at)}` : ""}. {res.checked_events} events checked. Requires verification by an administrator. {res.note}</p>)}
+        {err && <ErrorNote error={err} testId="audit-verify-error" />}
+      </div>
+    </div>
   );
 }
 
 export default function AuditPage() {
-  const { me } = useMe() || {};
   const can = useCan();
+  const { me } = useMe() || {};
   const { lang, t } = useLang();
   const [f, setF] = useUrlFilters({ action: "", page: 1 });
   const { action, page } = f;
@@ -89,11 +87,10 @@ export default function AuditPage() {
 
   return (
     <div className="page" data-testid="audit-page">
-      <PageHeader kicker={t("audKicker")} title={t("audit")}>
-        {can("audit.verify") && <VerifyChain t={t} />}
-      </PageHeader>
+      <PageHeader kicker={t("audKicker")} title={t("audit")} />
       <p className="muted small audit-note" data-testid="audit-scope-note"><ShieldCheck size={15} aria-hidden="true" />
         <span>{t("audIntegrityNote")} {scopeNote}{me?.role ? t("audSignedInAs", { role: labelRole(me.role, lang) }) : ""}</span></p>
+      {can("audit.verify") && <VerifyChain />}
       <FilterBar testId="audit-filters">
         <label className="field"><span className="field-label">{t("audActionLabel")}</span>
           <Select value={action} onChange={(e) => { setF({ action: e.target.value }); setOpen(null); }} data-testid="audit-action-filter"
@@ -110,7 +107,7 @@ export default function AuditPage() {
       {result && result.data.length > 0 && rows.length === 0 && <Empty title={t("audNoMatchTitle")} testId="audit-no-match">{t("audNoMatchBody")}</Empty>}
       {rows.length > 0 && (
         <Card flush>
-          <DataTable compact responsive="scroll" caption={t("audTableCaption")} testId="audit-table-wrap">
+          <DataTable compact responsive="scroll" caption={t("audTableCaption")} testId="audit-table-wrap" columns={[{ width: 44 }, { nowrap: true, align: "right", min: 48 }, { min: 100 }, { min: 130 }, { min: 195 }, { min: 110 }, { nowrap: true, min: 140 }]}>
             <thead><tr><th><span className="sr-only">{t("audExpandSr")}</span></th><th className="right">#</th><th>{t("audColWhen")}</th><th>{t("audColActor")}</th><th>{t("audActionLabel")}</th><th>{t("audColEntity")}</th><th>{t("audColHash")}</th></tr></thead>
             <tbody>
               {rows.map((e) => {

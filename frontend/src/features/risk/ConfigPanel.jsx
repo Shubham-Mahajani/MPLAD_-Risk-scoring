@@ -161,7 +161,7 @@ export default function ConfigPanel({ open, onClose, districts }) {
         { id: "benchmarks", label: t("cfgTabBenchmarks"), testId: "tab-benchmarks" },
         { id: "indices", label: t("cfgTabIndices"), testId: "tab-indices" },
       ]} />
-      <div role="tabpanel" style={{ marginTop: "var(--sp-4)" }}>
+      <div role="tabpanel" id={`tabpanel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={0} style={{ marginTop: "var(--sp-4)" }}>
         {tab === "config" && <ConfigView canManage={canManage} />}
         {tab === "benchmarks" && <BenchmarkTable canManage={canManage} districts={districts} />}
         {tab === "indices" && <PriceIndexTable canManage={canManage} />}

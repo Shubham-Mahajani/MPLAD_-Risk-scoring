@@ -8,7 +8,7 @@ const ACTIONS = [
   ["ADMIN_SUPPORT_ACCESS", "project_list", null], ["RECORD_UPDATED_BY_IMPORT", "project", "prj-014"], ["RECORD_WITHDRAWN_BY_IMPORT", "project", "prj-013"],
 ];
 const ACTORS = ["usr-da", "usr-aud", "usr-adm", "usr-ia", "usr-mp"];
-const EMAIL = { "usr-da": "da.nandipur@synthetic.example", "usr-aud": "auditor@synthetic.example", "usr-adm": "admin@synthetic.example", "usr-ia": "ia.pwd@synthetic.example", "usr-mp": "mp.office@synthetic.example" };
+const EMAIL = { "usr-da": "da.panchgangapur@synthetic.example", "usr-aud": "auditor@synthetic.example", "usr-adm": "admin@synthetic.example", "usr-ia": "ia.pwd@synthetic.example", "usr-mp": "mp.office@synthetic.example" };
 const hex = (n, salt) => {
   let h = "";
   let x = (n * 2654435761 + salt) >>> 0;
@@ -23,7 +23,7 @@ export const AUDIT_EVENTS = Array.from({ length: 64 }, (_, i) => {
   const d = new Date(Date.UTC(2026, 11, 5, 12, 0, 0) - i * 5.3 * 3600 * 1000);
   return {
     id: `aud-${String(seq).padStart(4, "0")}`, sequence: seq, occurred_at: d.toISOString(), actor_user_id: actor, actor_email: EMAIL[actor], action, entity_type, entity_id,
-    jurisdiction_id: actor === "usr-adm" ? null : "jur-d-nandipur", request_id: `req-${hex(seq, 1).slice(0, 12)}`,
+    jurisdiction_id: actor === "usr-adm" ? null : "jur-d-panchgangapur", request_id: `req-${hex(seq, 1).slice(0, 12)}`,
     metadata: { note: "synthetic event", ...(action === "PROJECT_STATUS_CHANGED" ? { from_status: "IN_PROGRESS", to_status: "ON_HOLD", reason: "Monsoon stoppage" } : {}) },
     previous_event_hash: hex(seq - 1, 7), event_hash: hex(seq, 7),
   };

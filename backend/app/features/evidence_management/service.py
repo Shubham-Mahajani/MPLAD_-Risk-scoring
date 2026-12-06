@@ -3,7 +3,7 @@ import io
 from datetime import date
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.core import config
 from app.core.errors import ApiError
@@ -53,7 +53,8 @@ def _base(db: Session, user: User):
 
 
 def get_visible(db: Session, user: User, evidence_id: str) -> EvidenceDocument:
-    d = db.scalar(_base(db, user).where(EvidenceDocument.id == evidence_id))
+    d = db.scalar(_base(db, user).options(defer(EvidenceDocument.extracted_text))
+                  .where(EvidenceDocument.id == evidence_id))
     if d is None:
         raise ApiError(404, "NOT_FOUND", "Evidence not found.")
     return d
@@ -71,8 +72,9 @@ def list_evidence(db: Session, user: User, filters: dict, offset: int, limit: in
         q = q.where(EvidenceDocument.project_id == filters["project_id"])
     if filters.get("investigation_id"):
         q = q.where(EvidenceDocument.investigation_id == filters["investigation_id"])
-    total = db.scalar(select(func.count()).select_from(q.subquery()))
-    rows = db.scalars(q.order_by(EvidenceDocument.uploaded_at.desc()).offset(offset).limit(limit)).all()
+    total = db.scalar(q.with_only_columns(func.count(EvidenceDocument.id), maintain_column_froms=True))
+    rows = db.scalars(q.options(defer(EvidenceDocument.extracted_text))  # up to 20k chars/row, never listed
+                      .order_by(EvidenceDocument.uploaded_at.desc()).offset(offset).limit(limit)).all()
     return [to_dict(d) for d in rows], total
 
 
@@ -81,6 +83,7 @@ def list_for_investigation(db: Session, user: User, inv) -> list[dict]:
     rows = db.scalars(_base(db, user).where(or_(EvidenceDocument.investigation_id == inv.id,
                                                 (EvidenceDocument.project_id == inv.project_id)
                                                 & EvidenceDocument.investigation_id.is_(None)))
+                      .options(defer(EvidenceDocument.extracted_text))
                       .order_by(EvidenceDocument.uploaded_at)).all()
     return [to_dict(d) for d in rows]
 

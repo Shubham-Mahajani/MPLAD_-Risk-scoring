@@ -25,3 +25,17 @@
 .lc-block input, .lc-block select, .lc-block textarea { max-width: 100%; }
 .lc-radio { min-height: 40px; }
 @media (max-width: 480px) { .lc-slider-row { grid-template-columns: 1fr; } .lc-block { padding: var(--sp-3); } }
+
+/* consistency: form action rows – equal buttons, primary rightmost */
+.lc-actions .btn { min-width: 9.5rem; min-height: 44px; justify-content: center; }
+@media (max-width: 560px) { .lc-actions { flex-direction: column-reverse; align-items: stretch; } .lc-actions .btn { width: 100%; } }
+
+/* project detail fit (owned here; overrides projects.css by specificity) */
+@media (min-width: 769px) {
+  .proj-lifecycle .stepper .step { min-width: 0; padding: 0 4px; }
+  .proj-lifecycle .stepper { overflow-x: visible; }
+}
+.proj-tabpanel .facts { display: flex; flex-wrap: wrap; }
+.proj-tabpanel .facts > .fact { flex: 1 1 17rem; min-width: 0; }
+.proj-tabpanel .facts .fact dd { overflow-wrap: break-word; }
+.proj-tabpanel .facts .fact dd .hash { overflow-wrap: anywhere; word-break: break-all; }

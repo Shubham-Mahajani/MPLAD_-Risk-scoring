@@ -3,3 +3,26 @@
 .ev-upload input[type="file"] { padding: 6px; background: #faf9f5; border: 1px dashed var(--line); }
 .ev-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .ev-actions .btn { padding: 5px 10px; font-size: 12px; }
+
+/* table-fit: ds.css .table td{overflow-wrap:anywhere} lets auto-layout squeeze columns to a few chars; break-word keeps min-content at the longest word. Ids/hashes may still break. */
+[data-testid="evidence-page"] .table td,
+[data-testid="investigation-detail-page"] .table td { overflow-wrap: break-word; }
+[data-testid="evidence-page"] .table td.mono, [data-testid="evidence-page"] .table td .hash, [data-testid="evidence-page"] .ev-fp,
+[data-testid="investigation-detail-page"] .table td.mono, [data-testid="investigation-detail-page"] .table td .hash, [data-testid="investigation-detail-page"] .ev-fp { overflow-wrap: anywhere; }
+
+/* table-fit v2: compact evidence rows; hash truncated to one line (full value in title) */
+.ev-fp { word-break: normal; overflow-wrap: normal; white-space: nowrap; max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+[data-testid="evidence-page"] .table td.ev-fp, [data-testid="investigation-detail-page"] .table td.ev-fp, [data-testid="evidence-table"] td.ev-fp { overflow-wrap: normal; white-space: nowrap; }
+[data-testid="evidence-table"] td { vertical-align: top; }
+[data-testid="evidence-table"] td:nth-child(2) .tag, [data-testid="evidence-table"] td:nth-child(4) .tag { white-space: nowrap; }
+[data-testid="evidence-table"] td:first-child { min-width: 140px; }
+[data-testid="evidence-table"] .ev-actions .btn { white-space: nowrap; }
+.ev-fp .muted { white-space: nowrap; }
+
+/* round2: visible focus ring on all upload inputs incl. native date picker */
+.ev-upload input:focus-visible, .ev-upload input[type="date"]:focus-visible, .ev-upload input[type="date"]:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: var(--ring); }
+.ev-upload input[type="date"]::-webkit-calendar-picker-indicator:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+[data-testid="investigation-detail-page"] [data-testid="evidence-table"] .ev-actions { flex-direction: column; align-items: stretch; }
+[data-testid="evidence-table"] td:first-child strong { overflow-wrap: anywhere; }
+[data-testid="evidence-table"] td:first-child { max-width: 16rem; }
+[data-testid="evidence-table"] td:nth-child(2) .tag, [data-testid="evidence-table"] td:nth-child(4) .tag { white-space: normal; }

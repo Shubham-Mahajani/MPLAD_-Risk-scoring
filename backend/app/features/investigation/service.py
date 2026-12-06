@@ -1,5 +1,5 @@
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, load_only
 
 from app.core.errors import ApiError
 from app.core.rbac import scoped_district_ids
@@ -47,11 +47,23 @@ def get_visible(db: Session, user: User, investigation_id: str, lock: bool = Fal
     return inv
 
 
-def to_dict(db: Session, inv: Investigation) -> dict:
+def _project_opts() -> list:
+    return [joinedload(Project.district), load_only(*(getattr(Project, f) for f in PROJECT_SUMMARY_FIELDS))]
+
+
+def _compose(inv: Investigation, project: Project | None, reviewer) -> dict:
     data = row_dict(inv, INV_FIELDS)
-    data["project"] = project_summary(db.get(Project, inv.project_id))
-    data["assigned_reviewer"] = user_ref(db.get(User, inv.assigned_reviewer_id)) if inv.assigned_reviewer_id else None
+    data["project"] = project_summary(project)
+    data["assigned_reviewer"] = user_ref(reviewer) if inv.assigned_reviewer_id else None
     return data
+
+
+def to_dict(db: Session, inv: Investigation) -> dict:
+    # one query for project+district (eager), reviewer only when assigned (identity-map hit if already loaded)
+    project = db.get(Project, inv.project_id, options=_project_opts())
+    reviewer = (db.execute(select(User.id, User.display_name, User.email).where(User.id == inv.assigned_reviewer_id))
+                .one_or_none() if inv.assigned_reviewer_id else None)  # columns only: skips User's eager relations
+    return _compose(inv, project, reviewer)
 
 
 def allowed_transitions(inv: Investigation) -> list[str]:
@@ -95,9 +107,15 @@ def list_investigations(db: Session, user: User, filters: dict, offset: int, lim
         if filters.get(key):
             clauses.append(getattr(Investigation, key) == filters[key])
     base = select(Investigation).join(Project, Project.id == Investigation.project_id).where(*clauses)
-    total = db.scalar(select(func.count()).select_from(base.subquery()))
-    rows = db.scalars(base.order_by(Investigation.opened_at.desc()).offset(offset).limit(limit)).all()
-    return [to_dict(db, i) for i in rows], total
+    total = db.scalar(base.with_only_columns(func.count(Investigation.id), maintain_column_froms=True))
+    # Page of (investigation, project+district) in ONE query; reviewers in one batched query (was 3 queries per row).
+    pairs = db.execute(select(Investigation, Project).join(Project, Project.id == Investigation.project_id)
+                       .options(*_project_opts()).where(*clauses)
+                       .order_by(Investigation.opened_at.desc()).offset(offset).limit(limit)).unique().all()
+    reviewer_ids = {i.assigned_reviewer_id for i, _ in pairs if i.assigned_reviewer_id}
+    reviewers = ({u.id: u for u in db.execute(select(User.id, User.display_name, User.email)
+                                              .where(User.id.in_(reviewer_ids))).all()} if reviewer_ids else {})
+    return [_compose(i, p, reviewers.get(i.assigned_reviewer_id)) for i, p in pairs], total
 
 
 def _validate_reviewer(db: Session, reviewer_id: str, project: Project) -> User:

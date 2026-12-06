@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Copy, Download, FileSpreadsheet, Upload } from "lucide-react";
 import { errorMessage, useApi } from "../../shared/api";
 import { invalidate, useFetch } from "../../shared/hooks";
-import { Card, DataTable, Empty, ErrorNote, NoAccess, PageHeader, Skeleton, Stepper, Tag, formatDateTime, humanize, useToast } from "../../shared/ui";
+import { Card, DataTable, Empty, ErrorNote, NoAccess, FormErrorSummary, PageHeader, Skeleton, Stepper, Tag, formatDateTime, humanize, useToast } from "../../shared/ui";
 import IssuesTable, { SeverityCards } from "./IssuesTable";
 import DiffPanel from "./DiffPanel";
 import { useCan } from "../../app/MeContext";
@@ -77,7 +77,7 @@ function UploadBox({ onUploaded }) {
         <FileSpreadsheet size={32} aria-hidden="true" />
         <p className="dropzone-title">{t("ingDropTitle")}</p>
         <p className="muted small">{t("ingDropHelp")}</p>
-        <input ref={input} id="ingestion-file" className="sr-only" type="file" accept=".xlsx,.csv" onChange={(e) => pick(e.target.files?.[0] || null)} data-testid="ingestion-file-input" aria-label={t("ingFileInputAria")} aria-describedby="ingestion-preview-hint" />
+        <input ref={input} id="ingestion-file" className="sr-only" tabIndex={-1} type="file" accept=".xlsx,.csv" onChange={(e) => pick(e.target.files?.[0] || null)} data-testid="ingestion-file-input" aria-label={t("ingFileInputAria")} aria-describedby="ingestion-preview-hint" />
         {file && <div className="dropzone-file" data-testid="selected-file"><FileSpreadsheet size={15} /> <strong>{file.name}</strong> <span className="muted small">{(file.size / 1024).toFixed(1)} KB</span></div>}
         <div className="dropzone-actions">
           <button type="button" className="btn btn-ghost" onClick={() => input.current?.click()} data-testid="choose-file-btn">{t("ingChooseFile")}</button>
@@ -88,7 +88,9 @@ function UploadBox({ onUploaded }) {
         <p className="muted small" id="ingestion-preview-hint" data-testid="ingestion-preview-hint">{busy ? t("ingHintBusy") : file ? t("ingHintReady") : t("ingHintPick")}</p>
       </div>
       <div className="sr-only" aria-live="polite">{busy ? t("ingSrValidating") : ""}</div>
-      <ErrorNote error={error} testId="upload-error" />
+      {error?.code === "UNSUPPORTED_FILE_TYPE"
+        ? <FormErrorSummary errors={[{ id: "ingestion-file", message: error.message }]} testId="upload-error" />
+        : <ErrorNote error={error} testId="upload-error" />}
       <div className="sample-links" data-testid="sample-links">
         <a className="sample-link" href="/sample_data/synthetic_mplads_workbook.xlsx" download data-testid="sample-workbook-link">
           <Download size={18} aria-hidden="true" />
@@ -126,13 +128,15 @@ function SheetSummary({ sheets }) {
   );
 }
 
-function SuccessSummary({ batch }) {
+function SuccessSummary({ batch, focusOnMount }) {
+  const ref = useRef(null);
+  useEffect(() => { if (focusOnMount) ref.current?.focus(); }, [focusOnMount]);
   const canRun = useCan()("risk.run");
   const { t } = useLang();
   const c = batch.summary?.created || {};
   const added = ["projects", "payments", "progress", "documents"].reduce((n, k) => n + (c[k] || 0), 0);
   return (
-    <div className="success-card" data-testid="import-success">
+    <div className="success-card" ref={ref} tabIndex={-1} role="status" data-testid="import-success">
       <CheckCircle2 size={36} className="sev-info" aria-hidden="true" />
       <h3 className="section-title">{t("ingSuccessTitle")}</h3>
       <p className="notice ok" data-testid="batch-confirmed-note">
@@ -151,7 +155,7 @@ function SuccessSummary({ batch }) {
   );
 }
 
-function BatchView({ batch, onConfirmed, duplicateOf }) {
+function BatchView({ batch, onConfirmed, duplicateOf, focusResult }) {
   const api = useApi();
   const { t } = useLang();
   const [busy, setBusy] = useState(false);
@@ -214,7 +218,7 @@ function BatchView({ batch, onConfirmed, duplicateOf }) {
       <DiffPanel batch={batch} options={options} setOptions={setOptions} confirmed={confirmed} />
 
       <Card title={confirmed ? t("ingStep3Confirmed") : t("ingStep3Pending")} testId="confirm-card">
-        {confirmed ? <SuccessSummary batch={batch} /> : (
+        {confirmed ? <SuccessSummary batch={batch} focusOnMount={focusResult} /> : (
           <div className="confirm-bar">
             <p className="small muted">
               {t("ingConfirmBody", {
@@ -254,8 +258,8 @@ function History({ rows, error }) {
       <thead><tr><th>{t("ingColUploaded")}</th><th>{t("ingColFile")}</th><th>{t("projColStatus")}</th><th className="right">{t("ingColAccepted")}</th><th className="right">{t("ingColRejected")}</th><th className="right">{t("ingColWarnings")}</th></tr></thead>
       <tbody>
         {rows.map((b) => (
-          <tr key={b.id} className="clickable" tabIndex={0} onClick={() => navigate(`/ingestion/${b.id}`)} onKeyDown={(e) => { if (e.key === "Enter") navigate(`/ingestion/${b.id}`); }} data-testid={`history-row-${b.id}`}>
-            <td>{formatDateTime(b.uploaded_at)}</td><td>{b.original_filename}</td>
+          <tr key={b.id} className="clickable" onClick={() => navigate(`/ingestion/${b.id}`)} data-testid={`history-row-${b.id}`}>
+            <td><Link className="row-link" to={`/ingestion/${b.id}`} data-testid={`history-link-${b.id}`}>{formatDateTime(b.uploaded_at)}</Link></td><td className="hist-file" title={b.original_filename}>{b.original_filename}</td>
             <td><Tag tone={b.status === "CONFIRMED" ? "ok" : "info"}>{batchStatus(b.status)}</Tag></td>
             <td className="right num">{b.accepted_rows}</td><td className="right num">{b.rejected_rows}</td><td className="right num">{b.warning_count}</td>
           </tr>
@@ -287,6 +291,8 @@ function IngestionWorkspace() {
   const [batch, setBatch] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [justConfirmed, setJustConfirmed] = useState(null);
+  const [announce, setAnnounce] = useState("");
   const hist = useFetch("/ingestion", { page_size: 20 });
   const history = useMemo(() => ({ rows: hist.data, error: hist.error }), [hist.data, hist.error]);
 
@@ -297,7 +303,10 @@ function IngestionWorkspace() {
   }, [api, batchId]);
   useEffect(loadBatch, [loadBatch]);
 
-  const show = (b, opts) => { setBatch(b); invalidate("/ingestion");
+  const show = (b, opts) => {
+    if (b.status === "CONFIRMED" && batch?.status !== "CONFIRMED" && !opts?.silent) { setJustConfirmed(b.id); setAnnounce(t("ingSuccessTitle")); }
+    else setJustConfirmed(null);
+    setBatch(b); invalidate("/ingestion");
     if (b.status === "CONFIRMED") { invalidate("/projects"); invalidate("/dashboard"); invalidate("/risk-queue"); }
     if (!opts?.silent || b.id !== batchId) navigate(`/ingestion/${b.id}`); };
   const duplicateOf = batch && history.rows?.find((h) => h.id !== batch.id && h.file_sha256 && h.file_sha256 === batch.file_sha256);
@@ -315,7 +324,8 @@ function IngestionWorkspace() {
       <UploadBox onUploaded={show} />
       <ErrorNote error={error} />
       {loading && !batch && <Skeleton lines={4} />}
-      {batch && <BatchView key={batch.id + batch.status} batch={batch} onConfirmed={show} duplicateOf={duplicateOf} />}
+      {batch && <BatchView key={batch.id + batch.status} batch={batch} onConfirmed={show} duplicateOf={duplicateOf} focusResult={justConfirmed === batch.id} />}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announce}</div>
       <section className="section"><h2 className="section-title">{t("ingRecentUploads")}</h2><History rows={history.rows} error={history.error} /></section>
     </div>
   );

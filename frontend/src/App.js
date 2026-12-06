@@ -1,5 +1,5 @@
-import { lazy } from "react";
-import { Link } from "react-router-dom";
+import { lazy, useEffect } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Show, SignIn, SignUp } from "@clerk/react";
 import ClerkAuthProvider from "./components/auth/ClerkAuthProvider";
@@ -8,19 +8,27 @@ import { MeProvider, useMe } from "./app/MeContext";
 import { useLang } from "./app/lang";
 import { AccountProblem, AwaitingAccess, SignedOutHome } from "./app/Gates";
 import { SyntheticBanner } from "./app/Layout";
+import { LangToggle } from "./app/TopbarWidgets";
 import { BrandMark, SkylineFooter, Spinner, ToastProvider } from "./shared/ui";
 
 // Route-level code splitting: each page loads on first visit (Layout/gates stay eager).
-const ProjectsPage = lazy(() => import("./features/projects/ProjectsPage"));
-const ProjectDetailPage = lazy(() => import("./features/projects/ProjectDetailPage"));
-const IngestionPage = lazy(() => import("./features/ingestion/IngestionPage"));
-const AuditPage = lazy(() => import("./features/audit/AuditPage"));
-const AdminUsersPage = lazy(() => import("./features/admin/AdminUsersPage"));
-const RiskQueuePage = lazy(() => import("./features/risk/RiskQueuePage"));
-const DashboardPage = lazy(() => import("./features/dashboard/DashboardPage"));
-const InvestigationsPage = lazy(() => import("./features/investigations/InvestigationsPage"));
-const InvestigationDetailPage = lazy(() => import("./features/investigations/InvestigationDetailPage"));
-const EvidencePage = lazy(() => import("./features/evidence/EvidencePage"));
+// `loaders` keeps the import() thunk per route so chunks can be prefetched on idle / hover / focus
+// (webpack dedupes the request, so the lazy() render path reuses the prefetched chunk).
+const loaders = {};
+function routeLazy(key, load) {
+  loaders[key] = load;
+  return lazy(load);
+}
+const ProjectsPage = routeLazy("projects", () => import("./features/projects/ProjectsPage"));
+const ProjectDetailPage = routeLazy("projects/:id", () => import("./features/projects/ProjectDetailPage"));
+const IngestionPage = routeLazy("ingestion", () => import("./features/ingestion/IngestionPage"));
+const AuditPage = routeLazy("audit", () => import("./features/audit/AuditPage"));
+const AdminUsersPage = routeLazy("admin", () => import("./features/admin/AdminUsersPage"));
+const RiskQueuePage = routeLazy("risk-queue", () => import("./features/risk/RiskQueuePage"));
+const DashboardPage = routeLazy("dashboard", () => import("./features/dashboard/DashboardPage"));
+const InvestigationsPage = routeLazy("investigations", () => import("./features/investigations/InvestigationsPage"));
+const InvestigationDetailPage = routeLazy("investigations/:id", () => import("./features/investigations/InvestigationDetailPage"));
+const EvidencePage = routeLazy("evidence", () => import("./features/evidence/EvidencePage"));
 
 // Pages owned by other agents may not exist yet: resolve them lazily from a context so a missing file never breaks the build.
 const optionalPages = require.context("./features", true, /^\.\/(home\/HomePage|help\/HelpPage|map\/MapPage)\.jsx?$/, "lazy");
@@ -35,11 +43,72 @@ function ComingSoon({ name }) {
   );
 }
 function safeLazy(key, name) {
-  return lazy(() => {
+  return routeLazy(key.split("/")[0], () => {
     const found = optionalPages.keys().find((k) => k === `./${key}.jsx` || k === `./${key}.js`);
     return found ? optionalPages(found) : Promise.resolve({ default: () => <ComingSoon name={name} /> });
   });
 }
+// Prefetching never throws and is skipped on Save-Data / slow connections.
+const warmed = new Set();
+function warm(key) {
+  const load = loaders[key];
+  if (!load || warmed.has(key)) return;
+  warmed.add(key);
+  Promise.resolve().then(load).catch(() => warmed.delete(key));
+}
+function routeKey(pathname) {
+  const seg = pathname.split("/").filter(Boolean);
+  if (!seg.length) return null;
+  if (seg[0] === "admin") return "admin";
+  if (seg[0] === "projects" && seg[1]) return "projects/:id";
+  if (seg[0] === "investigations" && seg[1]) return "investigations/:id";
+  return seg[0];
+}
+// Most likely next routes per page, warmed first.
+const NEXT = {
+  home: ["dashboard", "projects", "risk-queue"],
+  dashboard: ["risk-queue", "projects"],
+  projects: ["projects/:id", "risk-queue"],
+  "risk-queue": ["projects/:id", "projects"],
+  audit: ["projects"],
+  admin: ["audit"],
+};
+function RoutePrefetch() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const conn = navigator.connection;
+    if (conn && (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || ""))) return undefined;
+    const idle = window.requestIdleCallback || ((fn) => window.setTimeout(fn, 600));
+    const cancel = window.cancelIdleCallback || window.clearTimeout;
+    const here = routeKey(pathname);
+    const queue = [...(NEXT[here] || []), ...Object.keys(loaders)];
+    let i = 0;
+    let h;
+    const step = () => {
+      if (i >= queue.length) return;
+      warm(queue[i++]);
+      h = idle(step, { timeout: 3000 });
+    };
+    h = idle(step, { timeout: 3000 });
+    return () => cancel(h);
+  }, [pathname]);
+  useEffect(() => {
+    const intent = (e) => {
+      const a = e.target && e.target.closest ? e.target.closest("a[href^='/']") : null;
+      if (!a) return;
+      const k = routeKey(a.getAttribute("href").split(/[?#]/)[0]);
+      if (k) warm(k);
+    };
+    document.addEventListener("pointerover", intent, { passive: true });
+    document.addEventListener("focusin", intent);
+    return () => {
+      document.removeEventListener("pointerover", intent);
+      document.removeEventListener("focusin", intent);
+    };
+  }, []);
+  return null;
+}
+
 const HomePage = safeLazy("home/HomePage", "Home");
 const HelpPage = safeLazy("help/HelpPage", "Help & guardrails");
 const MapPage = safeLazy("map/MapPage", "District map");
@@ -56,6 +125,8 @@ function Workspace() {
   if (me.access_pending) return <AwaitingAccess me={me} />;
   const home = me.permissions.some((p) => ["dashboard.view", "project.view", "audit.view"].includes(p)) ? "/home" : "/help";
   return (
+    <>
+    <RoutePrefetch />
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Navigate to={home} replace />} />
@@ -76,6 +147,7 @@ function Workspace() {
         <Route path="*" element={<Navigate to={home} replace />} />
       </Route>
     </Routes>
+    </>
   );
 }
 
@@ -83,8 +155,10 @@ function AuthPage({ children }) {
   const { t } = useLang();
   return (
     <div className="auth-page">
+      <a href="#main-content" className="skip-link">{t("skip")}</a>
       <SyntheticBanner />
-      <div className="auth-main">
+      <main className="auth-main" id="main-content" tabIndex={-1}>
+        <div style={{ alignSelf: "flex-end" }}><LangToggle /></div>
         <div className="auth-brand">
           <BrandMark size={44} />
           <div>
@@ -93,7 +167,7 @@ function AuthPage({ children }) {
           </div>
         </div>
         {children}
-      </div>
+      </main>
       <SkylineFooter />
     </div>
   );

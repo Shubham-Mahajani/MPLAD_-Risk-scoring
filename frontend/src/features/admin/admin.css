@@ -13,3 +13,100 @@
   .toggle input { width: 22px; height: 22px; }
   .check { min-height: 40px; }
 }
+
+/* Access drawer: fit 15-inch laptops (1536x730, 1366x650). Modal head is sticky; the action row sticks to the bottom of the scrolling body. */
+.editor-form { min-height: 100%; }
+.editor-form .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 12px; }
+.editor-form .actions { position: sticky; bottom: -14px; margin-top: auto; padding: 10px 0; background: var(--surface); border-top: 1px solid var(--line-soft); z-index: 1; }
+@media (max-height: 760px) {
+  .editor-form { gap: var(--sp-3); }
+  .editor-form .role-help { padding: var(--sp-2) var(--sp-3); }
+}
+
+/* ---------- Users table: fixed column strategy (no overlap, no mid-word breaks) ---------- */
+.users-table { table-layout: fixed; width: 100%; min-width: 0; }
+.users-table th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.users-table td { overflow-wrap: normal; word-break: normal; vertical-align: middle; overflow: hidden; }
+.users-table .user-cell { flex-direction: row; align-items: center; gap: 10px; min-width: 0; }
+.users-table .user-avatar { width: 34px; height: 34px; font-size: 12px; box-shadow: none; }
+.users-table .user-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.users-table .user-name, .users-table .user-mail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.users-table .user-name { font-weight: 600; }
+.users-table .scope-chips { max-width: none; min-width: 0; gap: 4px; }
+.users-table .scope-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: top; }
+.users-table .scope-more { flex: none; }
+.users-table .signin { display: flex; flex-direction: column; line-height: 1.35; white-space: nowrap; }
+.users-table .switch { white-space: nowrap; }
+.users-table .btn-edit { white-space: nowrap; min-width: 0; width: 100%; max-width: 120px; padding-inline: 8px; justify-content: center; }
+.users-table td.right { text-align: right; }
+@media (min-width: 901px) {
+  .users-table th:nth-child(2) { width: 150px; }
+  .users-table th:nth-child(4) { width: 132px; }
+  .users-table th:nth-child(5) { width: 150px; }
+  .users-table th:nth-child(6) { width: 128px; }
+  .users-table td:nth-child(4) { white-space: nowrap; overflow: visible; }
+}
+@media (max-width: 1100px) { .users-table td, .users-table th { padding-inline: 10px; } }
+
+/* cards-with-labels below 900px */
+@media (max-width: 900px) {
+  .table-wrap:has(.users-table) { overflow-x: visible; background: transparent; border: 0; box-shadow: none; }
+  .users-table, .users-table tbody { display: block; width: 100%; }
+  .users-table colgroup { display: none; }
+  .users-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .users-table tbody { display: flex; flex-direction: column; gap: 12px; }
+  .users-table tr { display: block; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 14px; box-shadow: var(--shadow-sm); }
+  .users-table td { display: grid; grid-template-columns: minmax(84px, 34%) minmax(0, 1fr); gap: 10px; align-items: start; padding: 9px 0; border-bottom: 1px dashed var(--line-soft); text-align: left; white-space: normal; overflow: visible; }
+  .users-table td:last-child { border-bottom: 0; }
+  .users-table td[data-label]::before { content: attr(data-label); font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding-top: 2px; }
+  .users-table td.right { text-align: left; }
+  .users-table .btn-edit { width: auto; max-width: none; }
+  .users-table td.nowrap { white-space: normal; }
+}
+.users-table th { white-space: normal; overflow-wrap: normal; line-height: 1.25; }
+.users-table td, .users-table th { padding-inline: 12px; }
+.users-table td .badge:not(.scope-chip) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
+.users-table .btn-edit { width: auto; max-width: 100%; padding-inline: 12px; }
+@media (max-width: 1500px) { .users-table .switch { gap: 8px; } .users-table .switch-track { width: 38px; } .users-table .switch input { width: 38px; } .users-table .switch input:checked + .switch-track::after { transform: translateX(14px); } }
+@media (max-width: 900px) { .users-table td, .users-table th { padding-inline: 0; } .users-table .btn-edit { max-width: none; } }
+@media (max-width: 1400px) { .users-table td, .users-table th { padding-inline: 8px; } .users-table .switch { gap: 6px; font-size: 13px; } .users-table .btn-edit { padding-inline: 8px; } }
+@media (max-width: 900px) { .users-table td > .badge, .users-table td > .tag, .users-table td > .switch, .users-table td > .signin { justify-self: start; } }
+
+/* scope chips: wrap, never clip (long Hindi names) */
+.users-table .scope-chips { flex-wrap: wrap; }
+.users-table .scope-chips .badge, .users-table .scope-chip { max-width: 100%; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; height: auto; line-height: 1.5; }
+.users-table .scope-chips .scope-more { white-space: nowrap; }
+
+/* drawer actions: equal buttons */
+.editor-form .actions { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+.editor-form .actions .btn { min-width: 8.5rem; justify-content: center; }
+
+/* compact two-line rows between 601px and 900px (no 300px cards) */
+@media (min-width: 601px) and (max-width: 900px) {
+  .users-table tr { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.3fr) auto auto; column-gap: 12px; row-gap: 4px; align-items: center; padding: 8px 14px; }
+  .users-table td { display: block; padding: 0; border-bottom: 0; min-width: 0; }
+  .users-table td[data-label]::before { display: none; }
+  .users-table td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .users-table td:nth-child(2) { grid-column: 2; grid-row: 1; }
+  .users-table td:nth-child(4) { grid-column: 3; grid-row: 1; }
+  .users-table td:nth-child(6) { grid-column: 4; grid-row: 1; text-align: right; }
+  .users-table td:nth-child(3) { grid-column: 1 / 3; grid-row: 2; }
+  .users-table td:nth-child(5) { grid-column: 3 / 5; grid-row: 2; }
+  .users-table .signin { flex-direction: row; gap: 6px; flex-wrap: wrap; justify-content: flex-end; font-size: var(--fs-xs); }
+}
+/* phones: compact cards, labels only where the value is not self-explanatory */
+@media (max-width: 600px) {
+  .users-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; row-gap: 0; padding: 6px 14px; align-items: center; }
+  .users-table td { display: block; padding: 6px 0; border-bottom: 0; min-width: 0; }
+  .users-table td[data-label]::before { display: block; margin-bottom: 2px; }
+  .users-table td:nth-child(1), .users-table td:nth-child(2), .users-table td:nth-child(4), .users-table td:nth-child(6) { }
+  .users-table td:nth-child(1) { grid-column: 1 / -1; grid-row: 1; }
+  .users-table td:nth-child(2) { grid-column: 1; grid-row: 2; }
+  .users-table td:nth-child(4) { grid-column: 2; grid-row: 2; justify-self: end; }
+  .users-table td:nth-child(3) { grid-column: 1 / -1; grid-row: 3; }
+  .users-table td:nth-child(5) { grid-column: 1; grid-row: 4; }
+  .users-table td:nth-child(6) { grid-column: 2; grid-row: 4; justify-self: end; }
+  .users-table td:nth-child(1)::before, .users-table td:nth-child(2)::before, .users-table td:nth-child(4)::before, .users-table td:nth-child(6)::before { display: none; }
+  .users-table .signin { flex-direction: row; gap: 6px; flex-wrap: wrap; }
+}
+@media (max-width: 600px) { .users-table td .badge:not(.scope-chip) { white-space: normal; } }
