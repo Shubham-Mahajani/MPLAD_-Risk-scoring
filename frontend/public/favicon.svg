@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <title>MPLADS Risk Intelligence</title>
+  <circle cx="24" cy="24" r="23" fill="#8f3a2c"/>
+  <circle cx="24" cy="24" r="20.5" fill="none" stroke="#f3d9c9" stroke-width="1" opacity="0.6"/>
+  <path d="M13 36V22a11 11 0 0 1 22 0v14h-5V23a6 6 0 0 0-12 0v13z" fill="#fdf3ea"/>
+  <rect x="21.5" y="28" width="2.4" height="8" rx="1" fill="#e08a2c"/>
+  <rect x="25.5" y="24" width="2.4" height="12" rx="1" fill="#e08a2c"/>
+</svg>
