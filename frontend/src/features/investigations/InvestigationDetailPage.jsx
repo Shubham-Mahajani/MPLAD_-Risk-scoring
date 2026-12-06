@@ -40,7 +40,7 @@ export default function InvestigationDetailPage() {
   useEffect(load, [load]);
 
   const back = <Link to="/investigations" className="back-link" data-testid="back-to-investigations"><ArrowLeft size={14} /> All investigations</Link>;
-  if (!allowed) return <div className="page">{back}<Empty title="Not permitted" testId="investigation-not-permitted">Your role does not have access to investigations.</Empty></div>;
+  if (!allowed) return <div className="page"><Empty title="Not permitted" testId="investigation-not-permitted">Your role does not have access to investigations.</Empty></div>;
   if (error) return <div className="page">{back}<ErrorNote error={error} testId="investigation-detail-error" /></div>;
   if (!inv) return <div className="page"><Spinner /></div>;
   const manage = can("investigation.manage") && inv.investigation_status !== "CLOSED";

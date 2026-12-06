@@ -1,0 +1,23 @@
+{
+  "summary": "Read-only retest of the iteration_4 fixes for Shubham Stage 1 Track B. All 5 fixes are verified and nothing regressed. (1) POST /api/v1/evidence is now a sync def that reads file.file. Uploads return 201 with the correct sha256 and file_size, and download bytes match the upload. Verify returns MATCH. 4 concurrent uploads all returned 201 with correct hashes. A 10MB+10B file returns 413 FILE_TOO_LARGE. These return 422: .exe, a PDF with bad magic bytes, an empty .txt, a .png declared as application/pdf, a missing document_type, and a request with no target. (2) Orphan blob cleanup: the code review is OK, and an in-process check confirms it. That check mocks the DB and uses a temporary LocalStorage. When db.flush or ledger.record raises, the blob is deleted, rollback is called and the exception is re-raised. On the success path the blob is kept. (3) The first SYSTEM_TRANSITION note is exactly 'Investigation opened'. This was confirmed in the API and in the UI timeline. (4) PATCH /status on a CLOSED case returns 409 INVALID_STATE_TRANSITION with the message 'This investigation is closed.' for UNDER_REVIEW, CLOSED and ESCALATED. (5) As ia.kestrel1 and as mp.kestrel, /investigations shows investigations-not-permitted. /investigations/<real id> and /investigations/<bogus id> show investigation-not-permitted. No error banner appears and no /investigations API calls are made. Regression: pytest unit+integration 71/71 passed. Live API suite shubham_stage1_api_test.py 13/13 passed. New retest suite 6/6 passed. The auditor UI flow works end to end: create, then the detail page, a note, evidence upload, verify (MATCH) and recording the outcome. After the outcome, the case shows Closed and the status, outcome and note forms are hidden.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "InvestigationDetailPage, not-permitted state", "issues": ["The 'All investigations' back link still shows for IA/MP users and leads to another not-permitted page. Cosmetic: consider hiding it, or linking to /projects instead."]}
+    ]
+  },
+  "test_report_links": ["/app/test_reports/shubham_stage1_api_test.py", "/app/test_reports/shubham_stage1_iter5_retest.py", "/app/test_reports/shubham_iter5_orphan_check.py", "/app/test_reports/pytest/shubham_iter5.xml"],
+  "action_items": ["None blocking. Optional: hide the back link on the not-permitted detail view."],
+  "critical_code_review_comments": [
+    "evidence/service.upload: if store.delete itself raises inside the except block (for example an S3 error), that error masks the original DB exception. Consider wrapping the delete in try/except and logging it.",
+    "router.upload_evidence reads MAX_UPLOAD_BYTES+1 into memory. This is fine for the 10MB limit, but a large Content-Length is still spooled by Starlette before the check runs."
+  ],
+  "updated_files": ["/app/test_reports/shubham_stage1_iter5_retest.py (new, test-only)", "/app/test_reports/shubham_iter5_orphan_check.py (new, test-only; run with backend .env sourced and PYTHONPATH=/app/backend)", "No app source files modified"],
+  "success_rate": {"backend": "100% (71/71 pytest, 13/13 live regression, 6/6 retest, orphan check OK)", "frontend": "100% (route guard for IA+MP, auditor full flow)"},
+  "seed_data_creation": "This read-only session created the following, and there are no delete endpoints, so it was not removed. Investigations, both now CLOSED: 'TEST_iter5 inv' (API) and 'TEST_UI iter5 investigation' inv_35df9c367b654bf1b8390fafd375647e (UI). Evidence: TEST_iter5.txt, TEST_c0-3.txt and TEST_ui_iter5.txt. This run of shubham_stage1_api_test.py also created its own TEST_inv records. Audit events were appended.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Regenerate tokens and tickets first: cd /app/backend && python /app/scripts/dev_test_users.py --tickets. Playwright can read /tmp/dev_tokens.json directly. Run the live suites with: cd /app/test_reports && PREVIEW_URL=<preview> python -m pytest -q -p no:cacheprovider shubham_stage1_api_test.py shubham_stage1_iter5_retest.py. Run the orphan check with: cd /app/backend && set -a && . ./.env && set +a && PYTHONPATH=/app/backend python /app/test_reports/shubham_iter5_orphan_check.py. The AI brief returning 503 ANALYSIS_FAILED is expected because the LLM proxy returns 502."
+}
