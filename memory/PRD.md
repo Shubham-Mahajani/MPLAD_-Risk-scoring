@@ -32,3 +32,13 @@ District Auditor, District Authority, Implementing Agency, MP Office, Platform A
 - P1 (Phase 2): scoring_configs and benchmark_references tables. Then the four detectors as pure functions, composite score and coverage, risk queue and explanation panels. Then investigation create/assign/status/notes/info-request/outcome with history.
 - P2 (Phase 3): evidence file storage and versioning, hash verify, assessment snapshot hash, AI brief, reporting, deployment and demo accounts.
 - Open decisions: whether auditors may ingest (segregation of duties); constituency→district mapping for MP Office; approval of the proposed routes (admin users, roles, jurisdictions, agencies, ingestion list).
+
+## Dec 2026 — Enhancements (tested, iteration_3: 100%)
+- Managed Supabase PostgreSQL (pooler host, password in secrets), migrations 0001–0004 applied, RLS lockdown; persistence verified across restart.
+- Import diff: new/updated/unchanged/conflicting/removed; updates and withdrawals only with explicit confirm options; record_versions keeps previous values; audited; advisory lock on confirm. Corrected sample: sample_data/synthetic_mplads_workbook_corrected.xlsx.
+- Risk engine: 4 deterministic detectors (35/30/20/15), versioned config demo-v2, SYNTHETIC benchmarks, coverage + data completeness separate, unavailable never zero; input snapshot SHA-256; advisory-locked runs; audited per district.
+- Risk queue (/risk-queue, scope-filtered, human-review priority only) + project risk panel (historical/stale notes).
+
+## Backlog
+- P1: Investigation case workflow from queue items; evidence uploads (object storage)
+- P2: Detector config admin UI (new versions), assessment history comparison, CSV export of queue

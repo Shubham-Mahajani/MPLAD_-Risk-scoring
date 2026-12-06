@@ -1,0 +1,33 @@
+{
+  "summary": "Retest of iteration_2 findings plus regression. Backend: new live suite tests/e2e/test_iter3_retest.py ran 11 of 11 passing, and the 48 unit and integration tests also pass. Concurrent risk runs: 3 in parallel (2x auditor.kestrel plus admin on the same project) and 4 in parallel (auditor.kestrel) all returned 201. Every project kept exactly one is_latest assessment (queue total 20 = 20 unique project_ids). No UniqueViolation errors since the restart (the old ones in backend.err.log predate it). Latency: auditor run 3.95s, queue 1.72s. Two concurrent ingestion confirms of one batch both returned a clean 422 (no 500). overall_risk_score, coverage_score, data_completeness.score and the detector normalised_score are JSON numbers, and normalised_score is null when the detector is unavailable. Queue items carry weights {COST_OUTLIER 35, PAYMENT_PROGRESS_GAP 30, DUPLICATE_SCOPE 20, CONTRACTOR_CONCENTRATION 15}. Scope: auditor.kestrel sees only Kestrel District; MP, implementing agency and admin get 403 on the queue; withdrawn SYN-P-0005 is not in the queue. Previewing the corrected workbook shows new/updated/unchanged/removed with all 0 except unchanged >=29 and can_confirm=false. Previewing the original shows updated 1, removed 1, conflicting 1. Duplicate scope: the current run caps far-apart matches (SYN-P-0029 vs SYN-P-0057, 1489 km apart, scores 20.0). UI (Playwright): the queue's expanded detector cards show 'weight NN% · v1.0.0'. The score number sits to the right of the bar (bar ends at x=942, number starts at x=950, dark text). The withdrawn project detail shows historical-assessment-note and no stale note. Platform admin on /risk-queue sees no spinner and no errors and makes no /risk-queue call; it shows the run-only empty state, and Run analysis gives 201 with 'Assessed 34 projects with configuration demo-v2.'",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/v1/ingestion/{id}/confirm", "issue": "Concurrent confirm was verified only on a batch with nothing to apply (both calls returned 422 VALIDATION_ERROR). The real race, with two confirms of a confirmable batch, was not run because it would change the user's synthetic data. The code is correct by review: an advisory lock, then SELECT FOR UPDATE, then a status check."},
+      {"endpoint": "GET /api/v1/risk-queue", "issue": "service.queue reads p.district.name lazily for each row, which is a small N+1 (at most 25 rows per page). It is acceptable at 1.7s; joinedload would remove it."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Risk queue", "issues": ["Rows with INSUFFICIENT_DATA / NOT_ASSESSED still show a partial composite score bar (e.g. 66.67). This is by design in composite.py, but the score may read as a real ranking score; consider dimming it or labelling it 'partial'.", "For the platform admin the band filter and the 'For auditor review only' disclaimer are shown although the queue cannot be viewed; consider hiding the filter."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/e2e/test_iter3_retest.py", "/app/test_reports/pytest/iter3_retest.xml"],
+  "action_items": [
+    "Optional: mark the partial score on INSUFFICIENT_DATA queue rows as partial, or dim it",
+    "Optional: hide queue-band-filter when the user lacks risk.view",
+    "Optional: joinedload Project.district in risk queue"
+  ],
+  "critical_code_review_comments": [
+    "Risk run takes pg_advisory_xact_lock before reading max(assessment_version), which correctly serialises runs. Lock order is RUN or CONFIRM, then CHAIN (ledger), so there is no deadlock cycle.",
+    "stale-assessment-note: there was no live data to trigger it (no active project has updated_at later than its latest assessed_at). Checked by code review only: RiskPanel compares project.updated_at with a.assessed_at, both ISO strings with a timezone."
+  ],
+  "updated_files": ["/app/backend/tests/e2e/test_iter3_retest.py"],
+  "success_rate": {"backend": "100% (11/11 live + 48/48 unit/integration)", "frontend": "100% of retest items verified (stale note by code review only)"},
+  "seed_data_creation": "None. Side effects: new risk assessment versions for Kestrel projects (and all synthetic projects, from the admin UI run), and 2 PREVIEWED ingestion batches that were never applied.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "auditor.kestrel now sees 20 Kestrel projects in the queue. The auditor.northbrook scope has no active projects (run returns 422 INSUFFICIENT_DATA). The corrected workbook is still applied. Withdrawn SYN-P-0005 = prj_7932bf4822524951a35b5c36d2134b6c; its historical assessment uses demo-v1. Run test_iter3_retest.py with -p no:xdist -p no:randomly (it is order-dependent)."
+}
