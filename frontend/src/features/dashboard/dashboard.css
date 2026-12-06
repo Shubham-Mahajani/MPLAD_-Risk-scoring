@@ -50,3 +50,16 @@
   .dash-filter select { width: 100%; }
   .quick .btn { min-height: 40px; }
 }
+
+/* KPI rows balance by card count (never a short orphan row) */
+.kpi-wrap .stat-grid { margin-bottom: 0; }
+@media (min-width: 1100px) {
+  .kpi-wrap[data-n="6"] .stat-grid, .kpi-wrap[data-n="3"] .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kpi-wrap[data-n="4"] .stat-grid, .kpi-wrap[data-n="8"] .stat-grid, .kpi-wrap[data-n="7"] .stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .kpi-wrap[data-n="5"] .stat-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .kpi-wrap[data-n="5"] .stat-card { grid-column: span 2; }
+  .kpi-wrap[data-n="5"] .stat-card:nth-child(n+4) { grid-column: span 3; }
+}
+@media (min-width: 560px) and (max-width: 1099px) {
+  .kpi-wrap[data-n="6"] .stat-grid, .kpi-wrap[data-n="4"] .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

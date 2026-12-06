@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Copy, Download, FileSpreadsheet, Upload } from "lucide-react";
 import { errorMessage, useApi } from "../../shared/api";
 import { invalidate, useFetch } from "../../shared/hooks";
-import { Card, DataTable, Empty, ErrorNote, PageHeader, Skeleton, Stepper, Tag, formatDateTime, humanize, useToast } from "../../shared/ui";
+import { Card, DataTable, Empty, ErrorNote, NoAccess, PageHeader, Skeleton, Stepper, Tag, formatDateTime, humanize, useToast } from "../../shared/ui";
 import IssuesTable, { SeverityCards } from "./IssuesTable";
 import DiffPanel from "./DiffPanel";
 import { useCan } from "../../app/MeContext";
@@ -72,7 +72,7 @@ function UploadBox({ onUploaded }) {
         <FileSpreadsheet size={32} aria-hidden="true" />
         <p className="dropzone-title">Drag and drop a file here</p>
         <p className="muted small">.xlsx (sheets: Projects, Payments, Contractors, Progress, Documents) or a .csv of projects. Maximum 10 MB; the server rejects larger files.</p>
-        <input ref={input} id="ingestion-file" className="sr-only" type="file" accept=".xlsx,.csv" onChange={(e) => pick(e.target.files?.[0] || null)} data-testid="ingestion-file-input" aria-label="Workbook file" />
+        <input ref={input} id="ingestion-file" className="sr-only" type="file" accept=".xlsx,.csv" onChange={(e) => pick(e.target.files?.[0] || null)} data-testid="ingestion-file-input" aria-label="Workbook file" aria-describedby="ingestion-preview-hint" />
         {file && <div className="dropzone-file" data-testid="selected-file"><FileSpreadsheet size={15} /> <strong>{file.name}</strong> <span className="muted small">{(file.size / 1024).toFixed(1)} KB</span></div>}
         <div className="dropzone-actions">
           <button type="button" className="btn btn-ghost" onClick={() => input.current?.click()} data-testid="choose-file-btn">Choose file</button>
@@ -80,6 +80,7 @@ function UploadBox({ onUploaded }) {
             <Upload size={15} /> {busy ? "Validating…" : "Validate & preview"}
           </button>
         </div>
+        <p className="muted small" id="ingestion-preview-hint" data-testid="ingestion-preview-hint">{busy ? "Validating your file..." : file ? "Ready. Validating does not save anything to the register." : "Choose a file first to enable Validate & preview."}</p>
       </div>
       <div className="sr-only" aria-live="polite">{busy ? "Validating the workbook" : ""}</div>
       <ErrorNote error={error} testId="upload-error" />
@@ -243,7 +244,7 @@ export default function IngestionPage() {
     return (
       <div className="page" data-testid="ingestion-page">
         <PageHeader kicker="Ingestion" title="Data ingestion" />
-        <Empty title="Your role cannot import data" testId="ingestion-forbidden">Workbook imports are limited to District Authority and District Auditor roles.</Empty>
+        <NoAccess title="Your role can't import data" allowed="District Authority, District Auditor" testId="ingestion-forbidden">Workbook imports are limited to those roles. You can still open the register and risk queue.</NoAccess>
       </div>
     );
   }

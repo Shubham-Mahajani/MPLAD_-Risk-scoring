@@ -73,7 +73,7 @@ export default function AuditPage() {
       {result && result.data.length > 0 && rows.length === 0 && <Empty title="No events match your search on this page" testId="audit-no-match">Clear the search or move to another page.</Empty>}
       {rows.length > 0 && (
         <Card flush>
-          <DataTable compact caption="Audit events" testId="audit-table-wrap">
+          <DataTable compact responsive="scroll" caption="Audit events" testId="audit-table-wrap">
             <thead><tr><th><span className="sr-only">Expand</span></th><th className="right">#</th><th>When</th><th>Actor</th><th>Action</th><th>Entity</th><th>Event hash</th></tr></thead>
             <tbody>
               {rows.map((e) => {

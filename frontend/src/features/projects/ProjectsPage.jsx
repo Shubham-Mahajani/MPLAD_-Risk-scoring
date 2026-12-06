@@ -10,8 +10,8 @@ import { PROJECT_STATUSES } from "./statuses";
 import RecommendationForm from "./RecommendationForm";
 import "./projects.css";
 
-// Filter-option overview (categories, agencies, IA districts): fetched once per user per session.
-const overviewMemo = { userId: null, data: null };
+// Filter-option facets (districts, categories, agencies): fetched once per user per session on the first /projects request.
+const facetsMemo = { userId: null, data: null };
 
 const INITIAL = { q: "", district_id: "", project_status: "", category: "", page: 1 };
 
@@ -44,30 +44,29 @@ export default function ProjectsPage() {
   const prefetch = usePrefetch();
   const onPrefetch = useCallback((id) => prefetch(`/projects/${id}`), [prefetch]);
 
-  const jur = useFetch("/jurisdictions", { jurisdiction_type: "DISTRICT" });
+  const [wantFacets] = useState(() => !restricted && !(facetsMemo.userId === me.id && facetsMemo.data));
+  const dq = useDebounced(filters.q, 300);
+  const q = useFetch("/projects", { ...filters, q: dq, page_size: 20, include_facets: wantFacets ? 1 : undefined });
+  if (!restricted && q.meta?.facets) {
+    facetsMemo.userId = me.id;
+    facetsMemo.data = q.meta.facets;
+  }
+  const facets = !restricted ? (q.meta?.facets || (facetsMemo.userId === me.id ? facetsMemo.data : null)) : null;
+
+  const jur = useFetch("/jurisdictions", { jurisdiction_type: "DISTRICT" }, { enabled: restricted || showForm || (!facets && q.data != null) });
   const allDistricts = useMemo(() => jur.data || [], [jur.data]);
-  // One look at the permitted register to derive filter options (categories, agencies, IA districts).
-  // Skipped for PLATFORM_ADMIN: every /projects call writes an ADMIN_SUPPORT_ACCESS audit event.
-  const memoHit = overviewMemo.userId === me.id ? overviewMemo.data : null;
-  const ov = useFetch("/projects", { page_size: 100 }, { enabled: !restricted && !memoHit });
-  if (!restricted && ov.data && !memoHit) { overviewMemo.userId = me.id; overviewMemo.data = ov.data; }
-  const overview = useMemo(() => (restricted ? [] : memoHit || ov.data || []), [restricted, memoHit, ov.data]);
 
   const districts = useMemo(() => {
-    if (isAgency) {
-      const ids = new Set(overview.map((p) => p.district_id).filter(Boolean));
-      return allDistricts.filter((d) => ids.has(d.id));
-    }
+    if (facets?.districts) return facets.districts;
+    if (isAgency) return [];
     const scope = scopeIds(me);
     const scoped = ["MP_OFFICE", "DISTRICT_AUTHORITY", "DISTRICT_AUDITOR"].includes(me.role);
     return scoped ? allDistricts.filter((d) => scope.has(d.id) || scope.has(d.parent_jurisdiction_id)) : allDistricts;
-  }, [allDistricts, overview, me, isAgency]);
+  }, [facets, allDistricts, me, isAgency]);
 
-  const categories = useMemo(() => [...new Set(overview.map((p) => p.category).filter(Boolean))].sort(), [overview]);
-  const agencies = useMemo(() => [...new Set(overview.map((p) => p.implementing_agency_name).filter(Boolean))].sort(), [overview]);
+  const categories = useMemo(() => facets?.categories || [], [facets]);
+  const agencies = useMemo(() => facets?.agencies || [], [facets]);
 
-  const dq = useDebounced(filters.q, 300);
-  const q = useFetch("/projects", { ...filters, q: dq, page_size: 20 });
   const error = q.error;
   const result = useMemo(() => (q.data ? { data: q.data, meta: q.meta } : null), [q.data, q.meta]);
   const loading = q.loading;
@@ -87,8 +86,8 @@ export default function ProjectsPage() {
       </PageHeader>
 
       <Modal open={showForm} onClose={() => setShowForm(false)} title="Recommend a work" size="lg" testId="recommendation-modal">
-        <RecommendationForm districts={districts.length ? districts : allDistricts}
-          onDone={(created) => { invalidate("/projects"); invalidate("/dashboard"); setShowForm(false); navigate(`/projects/${created.id}`, { state: { created: true } }); }} />
+        <RecommendationForm districts={allDistricts.length ? allDistricts : districts}
+          onDone={(created) => { facetsMemo.data = null; invalidate("/projects"); invalidate("/dashboard"); setShowForm(false); navigate(`/projects/${created.id}`, { state: { created: true } }); }} />
       </Modal>
 
       <FilterBar testId="project-filters"

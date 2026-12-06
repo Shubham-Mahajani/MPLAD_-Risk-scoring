@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Activity, BarChart3, Coins, FolderKanban, Gauge, ListOrdered, Play, ShieldCheck, Upload, Wallet } from "lucide-react";
 import { useFetch } from "../../shared/hooks";
 import { useCan, useMe, ROLE_LABELS } from "../../app/MeContext";
-import { Badge, Card, DataTable, ErrorNote, Money, PageHeader, Skeleton, StatCard, StatGrid, TopProgress, formatDateTime, humanize } from "../../shared/ui";
+import { Badge, Card, DataTable, ErrorNote, Money, MoneyCompact, PageHeader, Skeleton, StatCard, StatGrid, TopProgress, formatDateTime, humanize } from "../../shared/ui";
 import "./dashboard.css";
 
 const STATUS_ORDER = ["RECOMMENDED", "UNDER_FEASIBILITY_REVIEW", "SANCTIONED", "AGENCY_ASSIGNED", "IN_PROGRESS",
@@ -117,8 +117,8 @@ export default function DashboardPage() {
 
   const kpis = [
     <StatCard key="p" label={isIA ? "Assigned works" : isMP ? "Recommended works" : "Active projects"} value={isMP ? recommended : d.projects_total} hint={isMP ? `of ${d.projects_total} in scope` : "in your scope"} icon={FolderKanban} testId="kpi-projects" />,
-    !isMP && <StatCard key="s" label="Total sanctioned" value={<Money value={d.financials?.total_sanctioned} />} tone="accent" icon={Coins} testId="kpi-sanctioned" />,
-    hasFin && !isMP && <StatCard key="pd" label="Total paid" value={<Money value={d.financials.total_paid} />} icon={Wallet} testId="kpi-paid" />,
+    !isMP && <StatCard key="s" label="Total sanctioned" value={<MoneyCompact value={d.financials?.total_sanctioned} />} tone="accent" icon={Coins} testId="kpi-sanctioned" />,
+    hasFin && !isMP && <StatCard key="pd" label="Total paid" value={<MoneyCompact value={d.financials.total_paid} />} icon={Wallet} testId="kpi-paid" />,
     progress !== null && <StatCard key="pr" label="Average reported progress" value={`${progress}%`} hint="latest update per project" icon={Gauge} tone="info" testId="kpi-progress" />,
     cov !== null && <StatCard key="c" label="Average coverage" value={`${cov}%`} hint="share of checks with usable data" icon={ShieldCheck} testId="kpi-coverage" />,
     comp !== null && <StatCard key="dc" label="Data completeness" value={`${comp}%`} hint="low values mean unavailable data, not low risk" icon={BarChart3} testId="kpi-completeness" />,
@@ -131,7 +131,7 @@ export default function DashboardPage() {
       <TopProgress active={res.isValidating} />
       <section className="dash-hero" data-testid="dashboard-hero" aria-label="Overview">
         <div>
-          <h1>Namaste{me?.display_name ? `, ${me.display_name}` : ""}</h1>
+          <h1>Namaste{me?.display_name ? `, ${me.display_name.replace(/\s*\([^)]*\)\s*$/, "").trim()}` : ""}</h1>
           <p>
             {isIA ? "Your assigned works and their reported progress." : isMP ? "Recommended works and where they stand." : "Where projects, risk signals and reviews stand today."}
           </p>
@@ -159,7 +159,7 @@ export default function DashboardPage() {
       )}
       <div className="sr-only" aria-live="polite">{state.loading ? "Refreshing dashboard" : "Dashboard updated"}</div>
 
-      <StatGrid>{kpis}</StatGrid>
+      <div className="kpi-wrap" data-n={kpis.length}><StatGrid>{kpis}</StatGrid></div>
 
       <div className="dash-grid">
         <Card title={isIA ? "Your works by status" : "Project status"} subtitle="In lifecycle order" testId="widget-status" className={statusWide ? "wide" : ""}>

@@ -6,6 +6,7 @@ import { ROLE_LABELS, useMe } from "../../app/MeContext";
 import "./admin.css";
 
 const SCOPED = ["MP_OFFICE", "DISTRICT_AUTHORITY", "DISTRICT_AUDITOR"];
+const DEFAULT_ROLES = ["MP_OFFICE", "DISTRICT_AUTHORITY", "IMPLEMENTING_AGENCY", "DISTRICT_AUDITOR", "PLATFORM_ADMIN"];
 const ROLE_HELP = {
   MP_OFFICE: "District-scoped. Read-only view of projects, risk signals and dashboards in the assigned jurisdictions.",
   DISTRICT_AUTHORITY: "District-scoped. Imports data, manages the project lifecycle and runs risk analysis in the assigned jurisdictions.",
@@ -109,13 +110,15 @@ export default function AdminUsersPage() {
 
   const fu = useFetch("/admin/users");
   const fr = useFetch("/auth/roles");
-  const fj = useFetch("/jurisdictions");
-  const fa = useFetch("/agencies");
-  const error = fu.error || fr.error || fj.error || fa.error;
+  const fj = useFetch("/jurisdictions", {}, { enabled: Boolean(editing) });
+  const fa = useFetch("/agencies", {}, { enabled: Boolean(editing) });
+  const error = fu.error || fr.error || (editing ? fj.error || fa.error : null);
+  const roles = useMemo(() => fr.data || DEFAULT_ROLES, [fr.data]);
   const data = useMemo(
-    () => (fu.data && fr.data && fj.data && fa.data ? { users: fu.data, roles: fr.data, jurisdictions: fj.data, agencies: fa.data } : null),
-    [fu.data, fr.data, fj.data, fa.data]
+    () => (fu.data ? { users: fu.data, roles, jurisdictions: fj.data || [], agencies: fa.data || [] } : null),
+    [fu.data, roles, fj.data, fa.data]
   );
+  const editorReady = Boolean(fj.data && fa.data);
   const load = async () => { invalidate("/admin/users"); };
   const dSearch = useDebounced(search, 300);
 
@@ -199,7 +202,9 @@ export default function AdminUsersPage() {
             </Card>
           )}
           <Drawer open={Boolean(editingUser)} onClose={() => setEditing(null)} title={editingUser ? `Edit access: ${editingUser.display_name || editingUser.email}` : ""} testId="access-drawer">
-            {editingUser && <AccessEditor key={editingUser.id} user={editingUser} {...data} isSelf={editingUser.id === me.id} onSaved={saved} onClose={() => setEditing(null)} />}
+            {editingUser && (editorReady
+              ? <AccessEditor key={editingUser.id} user={editingUser} {...data} isSelf={editingUser.id === me.id} onSaved={saved} onClose={() => setEditing(null)} />
+              : <Skeleton lines={5} />)}
           </Drawer>
           <ConfirmDialog open={Boolean(deactivate)} danger busy={busyId === deactivate?.id} title="Deactivate this account?" confirmLabel="Deactivate" testId="deactivate-dialog"
             message={deactivate && <>{deactivate.display_name || deactivate.email} will immediately lose access. Their history is kept and you can reactivate the account at any time.{deactivate.id === me.id && " This is your own account."}</>}

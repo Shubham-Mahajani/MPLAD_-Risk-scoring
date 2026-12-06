@@ -1,9 +1,9 @@
-import { useCallback, useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { invalidate, useFetch } from "../../shared/hooks";
 import {
-  Badge, Card, ErrorNote, Money, PageHeader, Skeleton, Stepper, StatusPill, Tabs, Tag, formatDate, formatDateTime, humanize,
+  Badge, Card, ErrorNote, Money, MoneyCompact, PageHeader, RiskBadge, Skeleton, Stepper, StatusPill, Tabs, Tag, formatDate, formatDateTime, humanize,
 } from "../../shared/ui";
 import { useCan } from "../../app/MeContext";
 import { BRANCH_STATUSES, LIFECYCLE_STEPS, lifecycleIndex } from "./statuses";
@@ -12,6 +12,7 @@ import LifecyclePanel from "./LifecyclePanel";
 import PaymentForm from "./PaymentForm";
 import ProgressForm from "./ProgressForm";
 import RiskPanel from "../risk/RiskPanel";
+import { rememberProject } from "../home/recent";
 import "./projects.css";
 
 const Fact = ({ label, children, testId }) => (
@@ -107,10 +108,14 @@ export default function ProjectDetailPage() {
 function ProjectDetail({ projectId }) {
   const created = useLocation().state?.created;
   const can = useCan();
-  const [tab, setTab] = useState("overview");
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState(searchParams.get("tab") || "overview");
   const { data: p, error } = useFetch(`/projects/${projectId}`);
   // Any lifecycle/payment/progress/assignment change affects the register, risk queue and dashboard too.
   const load = useCallback(() => { invalidate("/projects"); invalidate("/risk-queue"); invalidate("/dashboard"); }, []);
+  useEffect(() => {
+    if (p?.id) rememberProject({ id: p.id, title: p.title, source_id: p.source_project_id });
+  }, [p?.id, p?.title, p?.source_project_id]);
 
   const back = <Link to="/projects" className="back-link" data-testid="back-to-projects"><ArrowLeft size={14} /> Back to register</Link>;
   if (error) return <div className="page">{back}<ErrorNote error={error} testId="project-detail-error" /></div>;
@@ -150,9 +155,9 @@ function ProjectDetail({ projectId }) {
       {p.access_note && <p className="notice" data-testid="admin-access-note">{p.access_note} This view was recorded in the audit trail.</p>}
 
       <dl className="proj-summary" data-testid="project-facts">
-        {"sanctioned_amount" in p && <Summary label="Sanctioned amount" big testId="fact-sanctioned"><Money value={p.sanctioned_amount} /></Summary>}
-        {"estimated_amount" in p && <Summary label="Estimated amount" big><Money value={p.estimated_amount} /></Summary>}
-        {"payments_total" in p && <Summary label="Payments recorded" big testId="fact-payments-total"><Money value={p.payments_total} /></Summary>}
+        {"sanctioned_amount" in p && <Summary label="Sanctioned amount" big testId="fact-sanctioned"><MoneyCompact value={p.sanctioned_amount} /></Summary>}
+        {"estimated_amount" in p && <Summary label="Estimated amount" big><MoneyCompact value={p.estimated_amount} /></Summary>}
+        {"payments_total" in p && <Summary label="Payments recorded" big testId="fact-payments-total"><MoneyCompact value={p.payments_total} /></Summary>}
         <Summary label="District">{p.district?.name || p.district_name}</Summary>
         {p.location_name && <Summary label="Location">{p.location_name}</Summary>}
         <Summary label="Category">{p.category}</Summary>
@@ -185,6 +190,24 @@ function ProjectDetail({ projectId }) {
               )}
             </div>
             <div className="proj-tabpanel" style={{ marginTop: 0 }}>
+              <Card title="At a glance" testId="project-glance">
+                <dl className="facts">
+                  <Fact label="Status"><StatusPill status={p.project_status}>{humanize(p.project_status)}</StatusPill></Fact>
+                  {"implementing_agency" in p && <Fact label="Agency">{p.implementing_agency?.name}</Fact>}
+                  {"start_date" in p && <Fact label="Planned start">{p.start_date ? formatDate(p.start_date) : null}</Fact>}
+                  {"start_date" in p && <Fact label="Expected end">{p.expected_end_date ? formatDate(p.expected_end_date) : null}</Fact>}
+                  {p.updated_at && <Fact label="Last updated">{formatDateTime(p.updated_at)}</Fact>}
+                  {hasRisk && (
+                    <Fact label="Latest risk signal" testId="glance-risk">
+                      {p.latest_assessment
+                        ? <><RiskBadge band={p.latest_assessment.risk_band} />{" "}
+                            {p.latest_assessment.overall_risk_score != null ? <span className="num">{Number(p.latest_assessment.overall_risk_score).toFixed(1)} / 100</span> : <span className="muted small">score unavailable</span>}{" "}
+                            <button type="button" className="linklike" onClick={() => setTab("risk")} data-testid="glance-risk-link">View risk tab</button></>
+                        : <span className="muted">Not yet assessed</span>}
+                    </Fact>
+                  )}
+                </dl>
+              </Card>
               {!withdrawn && <LifecyclePanel project={p} onChanged={load} />}
               {!withdrawn && !terminal && can("project.assign_agency") && <AssignAgencyForm project={p} onDone={load} />}
             </div>
