@@ -84,7 +84,19 @@ def user_districts(db: Session, user: User) -> set[str]:
     ids = tuple(sorted(j.id for j in user.jurisdictions))
     memo = db.info.setdefault("_scope_memo", {})
     if ids not in memo:
-        memo[ids] = scoped_district_ids(db, list(ids))
+        jurs = list(user.jurisdictions)
+        if jurs and all(hasattr(j, "jurisdiction_type") for j in jurs):
+            districts = {j.id for j in jurs if j.jurisdiction_type == JurisdictionType.DISTRICT}
+            districts |= {j.parent_jurisdiction_id for j in jurs
+                          if j.jurisdiction_type == JurisdictionType.CONSTITUENCY and j.parent_jurisdiction_id}
+            states = [j.id for j in jurs if j.jurisdiction_type == JurisdictionType.STATE]
+            if states:
+                districts |= set(db.scalars(select(Jurisdiction.id).where(
+                    Jurisdiction.parent_jurisdiction_id.in_(states),
+                    Jurisdiction.jurisdiction_type == JurisdictionType.DISTRICT)).all())
+            memo[ids] = districts
+        else:
+            memo[ids] = scoped_district_ids(db, list(ids))
     return set(memo[ids])
 
 
@@ -145,16 +157,37 @@ def list_projects(db: Session, user: User, filters: dict, offset: int, limit: in
     return out, total
 
 
-def get_visible_project(db: Session, user: User, project_id: str) -> Project:
-    project = db.scalar(select(Project).options(joinedload(Project.district), joinedload(Project.implementing_agency))
-                        .where(Project.id == project_id, visibility_clause(db, user)))
+def project_facets(db: Session, user: User, record_status: str = "ACTIVE") -> dict:
+    clauses = [visibility_clause(db, user), Project.record_status == record_status]
+    rows = db.execute(
+        select(Project.district_id, Jurisdiction.name, Project.category, ImplementingAgency.name)
+        .join(Jurisdiction, Jurisdiction.id == Project.district_id)
+        .outerjoin(ImplementingAgency, ImplementingAgency.id == Project.implementing_agency_id)
+        .where(*clauses)
+        .distinct()
+    ).all()
+    districts = sorted({(did, dname) for did, dname, _, _ in rows if did}, key=lambda x: x[1])
+    categories = sorted({cat for _, _, cat, _ in rows if cat})
+    agencies = sorted({aname for _, _, _, aname in rows if aname}) if user.role != Role.PLATFORM_ADMIN else []
+    return {"districts": [{"id": did, "name": dname} for did, dname in districts],
+            "categories": categories, "agencies": agencies}
+
+
+def get_visible_project(db: Session, user: User, project_id: str, include_batch: bool = False) -> Project:
+    opts = [joinedload(Project.district), joinedload(Project.implementing_agency)]
+    if include_batch:
+        opts.append(joinedload(Project.ingestion_batch).defer(IngestionBatch.original_file)
+                    .defer(IngestionBatch.validation_summary).defer(IngestionBatch.confirm_options))
+    project = db.scalar(select(Project).options(*opts).where(Project.id == project_id, visibility_clause(db, user)))
+
+
     if project is None:
         raise ApiError(404, "NOT_FOUND", "Project not found.")
     return project
 
 
 def project_detail(db: Session, user: User, project_id: str) -> dict:
-    p = get_visible_project(db, user, project_id)
+    p = get_visible_project(db, user, project_id, include_batch=user.role != Role.PLATFORM_ADMIN)
     if user.role == Role.PLATFORM_ADMIN:
         data = _project_summary(p, user)  # before commit (commit expires attributes)
         ledger.record(db, user.id, "ADMIN_SUPPORT_ACCESS", "project", p.id, {"view": "metadata"}, p.district_id)
@@ -198,9 +231,16 @@ def project_detail(db: Session, user: User, project_id: str) -> dict:
     if can(user.role, "risk.view"):
         from app.features.risk_analysis.service import latest_for_project
         data["latest_assessment"] = latest_for_project(db, p.id)
-    if p.ingestion_batch_id:
-        b = db.get(IngestionBatch, p.ingestion_batch_id, options=[defer(IngestionBatch.validation_summary),
-                                                                  defer(IngestionBatch.confirm_options)])
+
+
+
+
+
+
+
+
+    if p.ingestion_batch:
+        b = p.ingestion_batch
         data["source_batch"] = row_dict(b, ["id", "original_filename", "file_sha256", "uploaded_at", "status",
                                             "confirmed_at"])
     else:
@@ -209,7 +249,7 @@ def project_detail(db: Session, user: User, project_id: str) -> dict:
 
 
 def create_recommendation(db: Session, user: User, body) -> dict:
-    districts = scoped_district_ids(db, [j.id for j in user.jurisdictions])
+    districts = user_districts(db, user)
     if body.district_id not in districts:
         raise ApiError(403, "FORBIDDEN", "The district is outside your assigned scope.")
     pid = new_id("prj")

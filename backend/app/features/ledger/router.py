@@ -4,10 +4,11 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import require_permission
 from app.core.db import get_db
-from app.core.rbac import scoped_district_ids
+
 from app.features.auth.models import User
 from app.features.ledger.models import AuditEvent
 from app.features.ledger.service import to_dict
+from app.features.project_management.service import user_districts
 from app.shared.enums import Role
 from app.shared.envelopes import Pagination, paged
 
@@ -18,7 +19,7 @@ def _scope(db: Session, user: User):
     if user.role == Role.PLATFORM_ADMIN:
         return None
     if user.role in (Role.DISTRICT_AUTHORITY, Role.DISTRICT_AUDITOR):
-        districts = scoped_district_ids(db, [j.id for j in user.jurisdictions])
+        districts = user_districts(db, user)
         return or_(AuditEvent.actor_user_id == user.id, AuditEvent.jurisdiction_id.in_(districts))
     return AuditEvent.actor_user_id == user.id
 

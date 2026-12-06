@@ -34,11 +34,15 @@ def _cached_reference(request: Request, payload: list[dict]):
 def list_projects(pg: Pagination = Depends(), q: str | None = None, district_id: str | None = None,
                   category: str | None = None, project_status: ProjectStatus | None = None,
                   record_status: str | None = Query(None, pattern="^(ACTIVE|WITHDRAWN)$"),
+                  include_facets: bool = False,
                   user: User = Depends(require_permission("project.view")), db: Session = Depends(get_db)):
     filters = {"q": q, "district_id": district_id, "category": category, "project_status": project_status,
                "record_status": record_status}
     items, total = service.list_projects(db, user, filters, pg.offset, pg.page_size)
-    return paged(items, pg.page, pg.page_size, total)
+    res = paged(items, pg.page, pg.page_size, total)
+    if include_facets:
+        res["meta"]["facets"] = service.project_facets(db, user, record_status or "ACTIVE")
+    return res
 
 
 @router.post("/projects", status_code=201)

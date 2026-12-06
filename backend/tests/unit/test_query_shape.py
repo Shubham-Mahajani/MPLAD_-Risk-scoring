@@ -7,7 +7,7 @@ from app.features.dashboard import service as dashboard
 from app.features.ingestion import service as ingestion
 from app.features.project_management import service as pm
 from app.features.risk_analysis import service as risk
-from app.shared.enums import Role
+from app.shared.enums import JurisdictionType, Role
 
 
 class _Result:
@@ -25,6 +25,9 @@ class _Result:
 
     def one(self):
         return (None, None)
+
+    def one_or_none(self):
+        return None
 
     def __iter__(self):
         return iter([])
@@ -64,6 +67,13 @@ def test_project_list_is_one_count_plus_one_eager_page():
         assert heavy not in page
 
 
+def test_project_facets_is_single_distinct_query():
+    db = RecordingSession()
+    pm.project_facets(db, _user())
+    assert len(db.statements) == 1
+    assert "SELECT DISTINCT" in db.statements[0]
+
+
 def test_scope_lookup_is_memoised_per_session():
     db = RecordingSession()
     user = _user()
@@ -73,19 +83,39 @@ def test_scope_lookup_is_memoised_per_session():
     assert len([s for s in db.statements if "FROM jurisdictions" in s]) == 1
 
 
-def test_risk_queue_count_has_no_wrapping_subquery():
+def test_scope_lookup_skips_query_when_jurisdictions_already_loaded():
     db = RecordingSession()
-    risk.queue(db, _user(), {}, 0, 20)
-    count_sql = db.statements[0]
+    user = _user()
+    user.jurisdictions = [SimpleNamespace(id="jur_1", jurisdiction_type=JurisdictionType.DISTRICT, parent_jurisdiction_id="st_1")]
+    assert pm.user_districts(db, user) == {"jur_1"}
+    assert len(db.statements) == 0
+
+
+def test_risk_queue_count_has_no_wrapping_subquery_and_eager_loads_detectors():
+    db = RecordingSession()
+    items, total, counts = risk.queue(db, _user(), {}, 0, 20, include_band_counts=True)
+    assert items == [] and total == 0 and set(counts) == {"LOW", "MEDIUM", "HIGH", "CRITICAL", "NOT_ASSESSED"}
+    assert len(db.statements) == 2
+    count_sql, page_sql = db.statements[0], db.statements[1]
     assert count_sql.startswith("SELECT count(*)") and "AS anon_1" not in count_sql
-    assert "LEFT OUTER JOIN jurisdictions" in db.statements[1]
+    assert "GROUP BY risk_assessments.risk_band" in count_sql
+    assert "LEFT OUTER JOIN jurisdictions" in page_sql
+    assert "LEFT OUTER JOIN detector_results" in page_sql
+    assert "LEFT OUTER JOIN scoring_configs" in page_sql
+    for heavy in ("projects.specifications", "projects.original_values", "projects.description"):
+        assert heavy not in page_sql
 
 
 def test_dashboard_query_budget_for_auditor():
     db = RecordingSession()
-    dashboard.summary(db, _user(Role.DISTRICT_AUDITOR))
-    assert len(db.statements) <= 10  # status, bands/district, triggers, coverage, investigations, paid, progress, districts, activity
+    user = _user(Role.DISTRICT_AUDITOR)
+    user.jurisdictions = [SimpleNamespace(id="jur_1", jurisdiction_type=JurisdictionType.DISTRICT, parent_jurisdiction_id="st_1")]
+    dashboard.summary(db, user)
+    assert len(db.statements) <= 6
     assert not any("sum(projects.sanctioned_amount)" in s and "GROUP BY" not in s for s in db.statements)
+    audit_sql = db.statements[-1]
+    assert "FROM audit_events" in audit_sql
+    assert "audit_events.metadata" not in audit_sql and "audit_events.event_hash" not in audit_sql
 
 
 def test_ingestion_list_strips_heavy_summary_in_sql():

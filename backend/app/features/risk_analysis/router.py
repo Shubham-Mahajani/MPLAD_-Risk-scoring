@@ -70,13 +70,18 @@ def project_risk_history(project_id: str, pg: Pagination = Depends(), user: User
     return paged(items, pg.page, pg.page_size, total)
 
 
+
 @router.get("/risk-queue")
 def risk_queue(pg: Pagination = Depends(),
                risk_band: str | None = Query(None, pattern="^(LOW|MEDIUM|HIGH|CRITICAL|NOT_ASSESSED)$"),
                district_id: str | None = None, user: User = Depends(require_permission("risk.view")),
                db: Session = Depends(get_db)):
-    items, total = service.queue(db, user, {"risk_band": risk_band, "district_id": district_id}, pg.offset, pg.page_size)
-    return paged(items, pg.page, pg.page_size, total)
+    items, total, band_counts = service.queue(db, user, {"risk_band": risk_band, "district_id": district_id},
+                                              pg.offset, pg.page_size, include_band_counts=True)
+    res = paged(items, pg.page, pg.page_size, total)
+    res["meta"]["band_counts"] = band_counts
+    return res
+
 
 
 @router.get("/risk-configs")
@@ -98,6 +103,7 @@ def list_benchmarks(pg: Pagination = Depends(), category: str | None = None, dis
     return paged(items, pg.page, pg.page_size, total)
 
 
+
 @router.post("/benchmarks", status_code=201)
 def create_benchmark(body: BenchmarkIn, user: User = Depends(require_permission("risk.manage_config")),
                      db: Session = Depends(get_db)):
@@ -109,6 +115,7 @@ def list_price_indices(pg: Pagination = Depends(), index_name: str | None = None
                        user: User = Depends(require_permission("risk.view_config")), db: Session = Depends(get_db)):
     items, total = service.list_price_indices(db, {"index_name": index_name, "category": category}, pg.offset, pg.page_size)
     return paged(items, pg.page, pg.page_size, total)
+
 
 
 @router.post("/price-indices", status_code=201)

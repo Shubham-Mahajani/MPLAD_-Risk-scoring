@@ -3,7 +3,7 @@ import json
 
 from sqlalchemy import Text, cast, func, literal, select, text
 from sqlalchemy.dialects.postgresql import ARRAY
-from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm import Session, defer, joinedload
 
 from app.core import config
 from app.core.errors import ApiError
@@ -28,7 +28,8 @@ BATCH_FIELDS = ["id", "original_filename", "file_sha256", "hash_algorithm", "fil
 
 def _context(db: Session, user: User) -> validator.Context:
     districts = {}
-    rows = db.execute(select(Jurisdiction).where(Jurisdiction.jurisdiction_type == JurisdictionType.DISTRICT)).scalars()
+    rows = db.execute(select(Jurisdiction).options(joinedload(Jurisdiction.parent))
+                      .where(Jurisdiction.jurisdiction_type == JurisdictionType.DISTRICT)).scalars()
     for d in rows:
         if d.parent:
             districts[(d.parent.name.lower(), d.name.lower())] = d.id
