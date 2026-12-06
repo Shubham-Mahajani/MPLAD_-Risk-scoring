@@ -1,0 +1,309 @@
+openapi: 3.1.0
+info:
+  title: MPLADS Risk Intelligence API
+  version: 0.1.0-phase1
+  description: |
+    Contract source of truth (API_CONTRACTS.md). Base path /api/v1. snake_case payloads, opaque IDs,
+    ISO 8601 UTC timestamps, decimal amounts serialised as strings. All protected routes require a
+    Bearer session token; role and scope are resolved server-side from the application database.
+    Routes marked `x-status: proposed` were added in Phase 1 beyond API_CONTRACTS.md and need contract-PR approval.
+    Phase 2/3 routes from API_CONTRACTS.md are listed with `x-status: planned` and are not implemented yet.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      summary: Health check (database connectivity)
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "503": { $ref: "#/components/responses/Error" }
+  /auth/me:
+    get:
+      summary: Current user, role, scope and permissions. Works for users awaiting role assignment.
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Me" }
+                  meta: { $ref: "#/components/schemas/Meta" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /auth/roles:
+    get:
+      x-status: proposed
+      summary: Role list (Platform Admin only)
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+  /admin/users:
+    get:
+      x-status: proposed
+      summary: List users in this environment (Platform Admin only)
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Error" }
+  /admin/users/{user_id}:
+    patch:
+      x-status: proposed
+      summary: Set a user's role, jurisdiction scope, agency and active flag (Platform Admin only, audited)
+      parameters: [{ name: user_id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccessUpdate" }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: Would remove the last active Platform Administrator (INVALID_STATE_TRANSITION) }
+        "422": { $ref: "#/components/responses/Error" }
+  /jurisdictions:
+    get:
+      x-status: proposed
+      summary: Reference list of jurisdictions (any assigned role)
+      parameters: [{ name: jurisdiction_type, in: query, schema: { $ref: "#/components/schemas/JurisdictionType" } }]
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+  /agencies:
+    get:
+      x-status: proposed
+      summary: Reference list of implementing agencies (any assigned role)
+      parameters: [{ name: district_id, in: query, schema: { type: string } }]
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+  /projects:
+    get:
+      summary: List permitted projects (scope applied in the query before paging)
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { name: q, in: query, schema: { type: string }, description: Title or source project ID contains }
+        - { name: district_id, in: query, schema: { type: string } }
+        - { name: category, in: query, schema: { type: string } }
+        - { name: project_status, in: query, schema: { $ref: "#/components/schemas/ProjectStatus" } }
+      responses:
+        "200": { $ref: "#/components/responses/List" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Create a recommendation (MP Office only, within scope; status RECOMMENDED)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecommendationCreate" }
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /projects/{project_id}:
+    get:
+      summary: |
+        Project detail with assignments, provenance and (by permission) payments, progress and document
+        references. Out-of-scope projects return 404. Platform Admin receives metadata only, and the access is audited.
+      parameters: [{ name: project_id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "404": { $ref: "#/components/responses/Error" }
+  /projects/{project_id}/assignments:
+    post:
+      summary: Assign an implementing agency (District Authority only). Ends the previous active assignment.
+      parameters: [{ name: project_id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssignmentCreate" }
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /ingestion/preview:
+    post:
+      summary: Upload (.xlsx/.csv), hash (SHA-256) and validate. Persists only the batch, never business records.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties: { file: { type: string, format: binary } }
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+        "413": { description: FILE_TOO_LARGE }
+        "422": { description: UNSUPPORTED_FILE_TYPE or VALIDATION_ERROR }
+  /ingestion:
+    get:
+      x-status: proposed
+      summary: List the caller's import batches
+      parameters: [{ $ref: "#/components/parameters/Page" }, { $ref: "#/components/parameters/PageSize" }]
+      responses:
+        "200": { $ref: "#/components/responses/List" }
+  /ingestion/{batch_id}/confirm:
+    post:
+      summary: Re-validate against current data and persist accepted rows in one transaction. Uploader only; once.
+      parameters: [{ name: batch_id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: Already confirmed (INVALID_STATE_TRANSITION) }
+        "422": { description: Nothing importable (VALIDATION_ERROR) }
+  /ingestion/{batch_id}:
+    get:
+      summary: Import summary with row-level issues
+      parameters: [{ name: batch_id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "404": { $ref: "#/components/responses/Error" }
+  /audit-events:
+    get:
+      summary: Permitted audit events (admin all; district roles their districts + own; others own). Read-only.
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { name: action, in: query, schema: { type: string } }
+        - { name: entity_type, in: query, schema: { type: string } }
+        - { name: entity_id, in: query, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/List" }
+  /risk-assessments:
+    post: { x-status: planned, summary: Run analysis (Phase 2), responses: { "501": { description: Not implemented } } }
+  /risk-assessments/{assessment_id}:
+    get: { x-status: planned, summary: Assessment detail (Phase 2), responses: { "501": { description: Not implemented } } }
+  /risk-queue:
+    get: { x-status: planned, summary: Filtered risk queue (Phase 2), responses: { "501": { description: Not implemented } } }
+  /investigations:
+    post: { x-status: planned, summary: Create investigation (Phase 2), responses: { "501": { description: Not implemented } } }
+  /investigations/{investigation_id}:
+    get: { x-status: planned, summary: Investigation detail (Phase 2), responses: { "501": { description: Not implemented } } }
+  /investigations/{investigation_id}/notes:
+    post: { x-status: planned, summary: Add note (Phase 2), responses: { "501": { description: Not implemented } } }
+  /investigations/{investigation_id}/outcome:
+    post: { x-status: planned, summary: Record human outcome (Phase 2), responses: { "501": { description: Not implemented } } }
+  /evidence:
+    post: { x-status: planned, summary: Upload evidence (Phase 3), responses: { "501": { description: Not implemented } } }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    PageSize: { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+  responses:
+    Success:
+      description: Success envelope
+      content:
+        application/json:
+          schema:
+            type: object
+            properties: { data: {}, meta: { $ref: "#/components/schemas/Meta" } }
+    List:
+      description: List envelope
+      content:
+        application/json:
+          schema:
+            type: object
+            properties: { data: { type: array, items: {} }, meta: { $ref: "#/components/schemas/ListMeta" } }
+    Error:
+      description: Error envelope
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+  schemas:
+    Meta:
+      type: object
+      properties: { request_id: { type: string } }
+    ListMeta:
+      type: object
+      properties:
+        page: { type: integer }
+        page_size: { type: integer }
+        total: { type: integer }
+        request_id: { type: string }
+    ErrorEnvelope:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { $ref: "#/components/schemas/ErrorCode" }
+            message: { type: string }
+            details: { type: array, items: { type: object } }
+            request_id: { type: string }
+    ErrorCode:
+      type: string
+      enum: [AUTH_REQUIRED, FORBIDDEN, NOT_FOUND, VALIDATION_ERROR, DUPLICATE_IMPORT, INVALID_STATE_TRANSITION,
+             INSUFFICIENT_DATA, FILE_TOO_LARGE, UNSUPPORTED_FILE_TYPE, ANALYSIS_FAILED, INTERNAL_ERROR]
+    Role:
+      type: string
+      enum: [MP_OFFICE, DISTRICT_AUTHORITY, IMPLEMENTING_AGENCY, DISTRICT_AUDITOR, PLATFORM_ADMIN]
+    JurisdictionType: { type: string, enum: [STATE, DISTRICT, CONSTITUENCY] }
+    ProjectStatus:
+      type: string
+      enum: [RECOMMENDED, UNDER_FEASIBILITY_REVIEW, SANCTIONED, REJECTED, AGENCY_ASSIGNED, IN_PROGRESS,
+             COMPLETION_REPORTED, UNDER_VERIFICATION, COMPLETED, ON_HOLD, CANCELLED]
+    InvestigationStatus: { type: string, enum: [OPEN, ASSIGNED, UNDER_REVIEW, AWAITING_INFORMATION, ESCALATED, CLOSED] }
+    InvestigationOutcome:
+      type: string
+      enum: [SUBSTANTIATED_CONCERN, NOT_SUBSTANTIATED, INSUFFICIENT_EVIDENCE, REFERRED_FOR_FURTHER_REVIEW, CLOSED_ADMINISTRATIVELY]
+    RiskBand: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL, NOT_ASSESSED] }
+    DetectorType: { type: string, enum: [COST_OUTLIER, PAYMENT_PROGRESS_GAP, DUPLICATE_SCOPE, CONTRACTOR_CONCENTRATION] }
+    IssueSeverity: { type: string, enum: [ERROR, WARNING, INFO] }
+    Me:
+      type: object
+      properties:
+        id: { type: string }
+        email: { type: string }
+        display_name: { type: string }
+        role: { oneOf: [{ $ref: "#/components/schemas/Role" }, { type: "null" }] }
+        agency: { type: [object, "null"] }
+        jurisdictions: { type: array, items: { type: object } }
+        permissions: { type: array, items: { type: string } }
+        access_pending: { type: boolean }
+        is_active: { type: boolean }
+    AccessUpdate:
+      type: object
+      properties:
+        role: { oneOf: [{ $ref: "#/components/schemas/Role" }, { type: "null" }] }
+        jurisdiction_ids: { type: array, items: { type: string } }
+        agency_id: { type: [string, "null"] }
+        is_active: { type: boolean }
+    RecommendationCreate:
+      type: object
+      required: [title, district_id]
+      properties:
+        title: { type: string, minLength: 3 }
+        description: { type: string }
+        category: { type: string }
+        district_id: { type: string }
+        location_name: { type: string }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+        estimated_amount: { type: number, minimum: 0 }
+        quantity: { type: number, minimum: 0 }
+        unit_of_measure: { type: string }
+    AssignmentCreate:
+      type: object
+      required: [implementing_agency_id, reason]
+      properties:
+        implementing_agency_id: { type: string }
+        effective_from: { type: string, format: date }
+        reason: { type: string, minLength: 3 }
+    ValidationIssue:
+      type: object
+      properties:
+        sheet: { type: [string, "null"] }
+        row: { type: [integer, "null"] }
+        column: { type: [string, "null"] }
+        severity: { $ref: "#/components/schemas/IssueSeverity" }
+        code: { type: string }
+        message: { type: string }

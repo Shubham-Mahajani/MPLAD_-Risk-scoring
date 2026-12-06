@@ -1,0 +1,32 @@
+from datetime import date, datetime
+
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.db import Base
+from app.shared.base import new_id, utcnow
+
+
+class EvidenceDocument(Base):
+    __tablename__ = "evidence_documents"
+    __table_args__ = (CheckConstraint("version >= 1", name="ck_evidence_version"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("evd"))
+    source_document_id: Mapped[str | None] = mapped_column(String(100), unique=True)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), index=True)
+    investigation_id: Mapped[str | None] = mapped_column(String(40))
+    document_type: Mapped[str] = mapped_column(String(100))
+    original_filename: Mapped[str] = mapped_column(String(500))
+    storage_key: Mapped[str | None] = mapped_column(String(500))
+    mime_type: Mapped[str | None] = mapped_column(String(200))
+    file_size: Mapped[int | None] = mapped_column(BigInteger)
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    uploaded_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    source_description: Mapped[str | None] = mapped_column(Text)
+    document_date: Mapped[date | None] = mapped_column(Date)
+    is_reference_only: Mapped[bool] = mapped_column(Boolean, default=True)
+    ingestion_batch_id: Mapped[str | None] = mapped_column(ForeignKey("ingestion_batches.id"), index=True)
+    source_row_reference: Mapped[str | None] = mapped_column(String(100))
+    is_synthetic: Mapped[bool] = mapped_column(Boolean, default=True)

@@ -1,0 +1,27 @@
+import logging
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+
+from app.core import config
+from app.core.db import SessionLocal
+
+log = logging.getLogger("mplads.startup")
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+
+
+def run_migrations() -> None:
+    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    command.upgrade(cfg, "head")
+
+
+def run_startup_tasks() -> None:
+    run_migrations()
+    if config.SEED_SYNTHETIC_REFERENCE_DATA:
+        from app.seed.reference_data import seed_reference_data
+        with SessionLocal() as db:
+            created = seed_reference_data(db)
+            if created:
+                log.info("Seeded synthetic reference data: %s", created)

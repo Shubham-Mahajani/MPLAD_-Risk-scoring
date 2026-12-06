@@ -1,0 +1,88 @@
+from enum import Enum
+
+from sqlalchemy import Enum as SAEnum
+
+
+class StrEnum(str, Enum):
+    pass
+
+
+class Role(StrEnum):
+    MP_OFFICE = "MP_OFFICE"
+    DISTRICT_AUTHORITY = "DISTRICT_AUTHORITY"
+    IMPLEMENTING_AGENCY = "IMPLEMENTING_AGENCY"
+    DISTRICT_AUDITOR = "DISTRICT_AUDITOR"
+    PLATFORM_ADMIN = "PLATFORM_ADMIN"
+
+
+class JurisdictionType(StrEnum):
+    STATE = "STATE"
+    DISTRICT = "DISTRICT"
+    CONSTITUENCY = "CONSTITUENCY"
+
+
+class ProjectStatus(StrEnum):
+    RECOMMENDED = "RECOMMENDED"
+    UNDER_FEASIBILITY_REVIEW = "UNDER_FEASIBILITY_REVIEW"
+    SANCTIONED = "SANCTIONED"
+    REJECTED = "REJECTED"
+    AGENCY_ASSIGNED = "AGENCY_ASSIGNED"
+    IN_PROGRESS = "IN_PROGRESS"
+    COMPLETION_REPORTED = "COMPLETION_REPORTED"
+    UNDER_VERIFICATION = "UNDER_VERIFICATION"
+    COMPLETED = "COMPLETED"
+    ON_HOLD = "ON_HOLD"
+    CANCELLED = "CANCELLED"
+
+
+class InvestigationStatus(StrEnum):
+    OPEN = "OPEN"
+    ASSIGNED = "ASSIGNED"
+    UNDER_REVIEW = "UNDER_REVIEW"
+    AWAITING_INFORMATION = "AWAITING_INFORMATION"
+    ESCALATED = "ESCALATED"
+    CLOSED = "CLOSED"
+
+
+class InvestigationOutcome(StrEnum):
+    SUBSTANTIATED_CONCERN = "SUBSTANTIATED_CONCERN"
+    NOT_SUBSTANTIATED = "NOT_SUBSTANTIATED"
+    INSUFFICIENT_EVIDENCE = "INSUFFICIENT_EVIDENCE"
+    REFERRED_FOR_FURTHER_REVIEW = "REFERRED_FOR_FURTHER_REVIEW"
+    CLOSED_ADMINISTRATIVELY = "CLOSED_ADMINISTRATIVELY"
+
+
+class RiskBand(StrEnum):
+    LOW = "LOW"
+    MEDIUM = "MEDIUM"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
+    NOT_ASSESSED = "NOT_ASSESSED"
+
+
+class DetectorType(StrEnum):
+    COST_OUTLIER = "COST_OUTLIER"
+    PAYMENT_PROGRESS_GAP = "PAYMENT_PROGRESS_GAP"
+    DUPLICATE_SCOPE = "DUPLICATE_SCOPE"
+    CONTRACTOR_CONCENTRATION = "CONTRACTOR_CONCENTRATION"
+
+
+class AssignmentStatus(StrEnum):
+    ACTIVE = "ACTIVE"
+    ENDED = "ENDED"
+
+
+class BatchStatus(StrEnum):
+    PREVIEWED = "PREVIEWED"
+    CONFIRMED = "CONFIRMED"
+
+
+class Severity(StrEnum):
+    ERROR = "ERROR"
+    WARNING = "WARNING"
+    INFO = "INFO"
+
+
+def db_enum(enum_cls, name: str):
+    return SAEnum(enum_cls, name=name, native_enum=False, create_constraint=True, length=40,
+                  values_callable=lambda e: [m.value for m in e])
