@@ -1,13 +1,10 @@
-"""COST_OUTLIER: unit cost vs a labelled benchmark, else vs comparable peers (median / Q3 + k*IQR)."""
-from app.features.risk_analysis.detectors.common import DetectorOutput, band_for, clamp, quantiles, r2, unavailable
+"""COST_OUTLIER: unit cost vs a labelled benchmark (tier 1), same-district peers (tier 2) or regional peers (tier 3),
+with optional price-index time adjustment of historical peers. Pure; see benchmark_engine."""
+from app.features.risk_analysis.benchmark_engine import resolve, unit_cost
+from app.features.risk_analysis.detectors.common import DetectorOutput, band_for, clamp, r2, unavailable
 
-TYPE, VERSION = "COST_OUTLIER", "1.0.0"
-
-
-def _unit_cost(p: dict):
-    if p.get("sanctioned_amount") is None or not p.get("quantity"):
-        return None
-    return float(p["sanctioned_amount"]) / float(p["quantity"])
+TYPE, VERSION = "COST_OUTLIER", "1.1.0"
+_unit_cost = unit_cost
 
 
 def _peer_score(uc, median, q3, threshold):
@@ -21,39 +18,56 @@ def _peer_score(uc, median, q3, threshold):
     return clamp(50 + 50 * (uc - threshold) / span)
 
 
-def detect(project: dict, peers: list[dict], benchmark: dict | None, params: dict, bands: list) -> DetectorOutput:
-    uc = _unit_cost(project)
+def detect(project: dict, peers: list[dict], benchmark: dict | None, params: dict, bands: list,
+           regional_peers: list[dict] | None = None, price_indices: list[dict] | None = None) -> DetectorOutput:
+    uc = unit_cost(project)
     if uc is None:
-        return unavailable(TYPE, VERSION, "Unit cost cannot be calculated: sanctioned amount or quantity is missing.")
+        return unavailable(TYPE, VERSION, "Unit cost cannot be calculated: sanctioned amount or quantity is missing.",
+                           caveats=["Unavailable is not zero: no risk score was produced."])
     unit = project.get("unit_of_measure")
-    caveats = ["No price-index time adjustment was applied (no reliable index available)."]
-    if benchmark:
-        rate = float(benchmark["unit_rate"])
+    basis = resolve(project, benchmark, peers, regional_peers, price_indices, params)
+    tier = basis["tier"]
+    if tier is None:
+        a = {x["tier"]: x["peer_count"] for x in basis["attempts"]}
+        return unavailable(
+            TYPE, VERSION, f"Only {a.get(2, 0)} comparable projects (same district, category and unit); "
+            f"at least {params['min_peers']} are needed" + (f" (state/regional group: {a[3]})." if 3 in a else "."),
+            peer_count=a.get(2, 0), matching_criteria=["district", "category", "unit_of_measure"],
+            tiers_attempted=basis["attempts"], min_peers=params["min_peers"], caveats=basis["caveats"])
+    if tier == 1:
+        b = basis["benchmark"]
+        rate = float(b["unit_rate"])
         ratio = uc / rate
         score = r2(clamp((ratio - 1) * 100))
-        caveats.append(benchmark["source_label"])
         return DetectorOutput(
             TYPE, VERSION, True,
-            f"Unit cost {uc:,.2f} per {unit} is {ratio:.2f}× the reference rate {rate:,.2f} ({benchmark['source_label']}).",
-            score, band_for(score, bands), "LOW" if benchmark.get("is_synthetic") else "MEDIUM",
-            {"unit_cost": r2(uc), "benchmark_rate": rate, "ratio": round(ratio, 4)},
-            [f"benchmark:{benchmark['id']}", f"project:{project['id']}"],
-            {"method": "BENCHMARK", "benchmark_synthetic": benchmark.get("is_synthetic", True), "caveats": caveats})
-    costs = [c for c in (_unit_cost(x) for x in peers if x["id"] != project["id"]) if c is not None]
-    if len(costs) < params["min_peers"]:
-        return unavailable(TYPE, VERSION, f"Only {len(costs)} comparable projects (same district, category and unit); "
-                           f"at least {params['min_peers']} are needed.", peer_count=len(costs),
-                           matching_criteria=["district", "category", "unit_of_measure"])
-    q1, median, q3 = quantiles(costs)
-    threshold = q3 + params["iqr_k"] * (q3 - q1)
+            f"Unit cost {uc:,.2f} per {unit} is {ratio:.2f}× the reference rate {rate:,.2f} ({b['source_label']}).",
+            score, band_for(score, bands), "LOW" if b.get("is_synthetic") else "MEDIUM",
+            {"tier": 1, "tier_label": "BENCHMARK", "unit_cost": r2(uc), "benchmark_rate": rate, "ratio": round(ratio, 4),
+             "benchmark_id": b["id"], "index_ratio": None, "sample_size": None},
+            [f"benchmark:{b['id']}", f"project:{project['id']}"],
+            {"method": "BENCHMARK", "tier": 1, "tier_label": "BENCHMARK", "benchmark_synthetic": b.get("is_synthetic", True),
+             "benchmark_match": b.get("match_level"), "benchmark_reference_code": b.get("reference_code"),
+             "benchmark_source": b["source_label"], "price_index": None, "caveats": basis["caveats"]})
+    st, idx = basis["stats"], basis["index"]
+    q1, median, q3, threshold = st["q1"], st["median"], st["q3"], st["threshold"]
     score = r2(_peer_score(uc, median, q3, threshold))
-    position = "above the peer upper threshold" if uc > threshold else ("above the peer median" if uc > median else "at or below the peer median")
+    position = ("above the peer upper threshold" if uc > threshold
+                else ("above the peer median" if uc > median else "at or below the peer median"))
+    scope_txt = "regional peers" if tier == 3 else "peers"
+    conf = "LOW" if tier == 3 else ("MEDIUM" if st["n"] >= params["min_peers_medium_confidence"] else "LOW")
     return DetectorOutput(
         TYPE, VERSION, True,
-        f"Unit cost {uc:,.2f} per {unit} is {position} (median {median:,.2f}, threshold {threshold:,.2f}, {len(costs)} peers).",
-        score, band_for(score, bands), "MEDIUM" if len(costs) >= params["min_peers_medium_confidence"] else "LOW",
-        {"unit_cost": r2(uc), "peer_median": r2(median), "peer_q1": r2(q1), "peer_q3": r2(q3),
-         "upper_threshold": r2(threshold), "peer_count": len(costs)},
+        f"Unit cost {uc:,.2f} per {unit} is {position} (median {median:,.2f}, threshold {threshold:,.2f}, "
+        f"{st['n']} {scope_txt}).",
+        score, band_for(score, bands), conf,
+        {"tier": tier, "tier_label": basis["tier_label"], "unit_cost": r2(uc), "peer_q1": r2(q1), "peer_median": r2(median),
+         "peer_q3": r2(q3), "peer_iqr": r2(st["iqr"]), "upper_threshold": r2(threshold), "peer_count": st["n"],
+         "sample_size": st["n"], "index_ratio": idx["index_ratio"]},
         [f"project:{project['id']}"],
-        {"method": "PEER_IQR", "iqr_k": params["iqr_k"], "matching_criteria": ["district", "category", "unit_of_measure"],
-         "caveats": caveats + ["Peers match only on category and unit; specifications were not compared."]})
+        {"method": "PEER_IQR" if tier == 2 else "REGIONAL_PEER_IQR", "tier": tier, "tier_label": basis["tier_label"],
+         "peer_scope": basis["scope"], "iqr_k": params["iqr_k"], "sample_size": st["n"], "min_peers": params["min_peers"],
+         "specification_matched": basis["spec_matched"],
+         "matching_criteria": (["district"] if tier == 2 else ["state"]) + ["category", "unit_of_measure"]
+         + (["specification_key"] if basis["spec_matched"] else []),
+         "price_index": idx, "caveats": basis["caveats"]})

@@ -1,67 +1,159 @@
 import { Link } from "react-router-dom";
 import { SignOutButton } from "@clerk/react";
+import { Database, Gauge, Gavel, ListChecks, LockKeyhole, ShieldCheck, Upload } from "lucide-react";
 import { SyntheticBanner } from "./Layout";
+import { useLang } from "./lang";
+import { BrandMark, SkylineFooter } from "../shared/ui";
+
+const FEATURE_ITEMS = [
+  { icon: Database, titleKey: "gateTile1Title", textKey: "gateTile1Body" },
+  { icon: Gauge, titleKey: "gateTile2Title", textKey: "gateTile2Body" },
+  { icon: Gavel, titleKey: "gateTile3Title", textKey: "gateTile3Body" },
+  { icon: ListChecks, titleKey: "gateTile4Title", textKey: "gateTile4Body" },
+];
+
+const STEP_ITEMS = [
+  { icon: Upload, titleKey: "gateStep1Title", textKey: "gateStep1Body" },
+  { icon: Gauge, titleKey: "gateStep2Title", textKey: "gateStep2Body" },
+  { icon: ShieldCheck, titleKey: "gateStep3Title", textKey: "gateStep3Body" },
+];
+
+function GateBar() {
+  const { t } = useLang();
+  return (
+    <div className="landing-nav">
+      <div className="landing-brand">
+        <BrandMark size={40} />
+        <div>
+          <div className="brand-name">{t("appTitle")}</div>
+          <div className="brand-sub" style={{ color: "var(--muted)" }}>{t("brandSub")}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function SignedOutHome() {
+  const { t } = useLang();
   return (
-    <div className="landing">
+    <div className="landing" data-testid="signed-out-home">
       <SyntheticBanner />
+      <div className="landing-nav">
+        <div className="landing-brand">
+          <BrandMark size={40} />
+          <div>
+            <div className="brand-name">{t("appTitle")}</div>
+            <div className="brand-sub" style={{ color: "var(--muted)" }}>{t("brandSub")}</div>
+          </div>
+        </div>
+        <Link to="/sign-in" className="btn btn-ghost" data-testid="landing-nav-sign-in">{t("gateSignIn")}</Link>
+      </div>
       <div className="landing-body">
         <div className="landing-copy">
-          <p className="kicker">Public-works audit triage</p>
-          <h1 className="display">MPLADS Risk Intelligence</h1>
-          <p className="lede">
-            A reviewer's workspace for constituency development works. It organises project, payment and progress
-            records, highlights items that may need verification, and keeps an append-only trail of every action.
-          </p>
+          <p className="kicker">{t("gateKicker")}</p>
+          <h1 className="display">{t("gateTitleStart")}<em>{t("gateTitleEm")}</em>{t("gateTitleEnd")}</h1>
+          <p className="lede">{t("gateLede")}</p>
           <ul className="landing-points">
-            <li>Risk signals are prompts for human review, never findings.</li>
-            <li>Access is limited to your assigned role, districts or agency.</li>
-            <li>This deployment uses fictional, clearly labelled data only.</li>
+            <li>{t("gatePoint1")}</li>
+            <li>{t("gatePoint2")}</li>
+            <li>{t("gatePoint3")}</li>
           </ul>
-          <Link to="/sign-in" className="btn btn-primary" data-testid="landing-sign-in-btn">Sign in with your account</Link>
+          <div className="landing-cta">
+            <Link to="/sign-in" className="btn btn-primary btn-lg" data-testid="landing-sign-in-btn">{t("gateSignInCta")}</Link>
+          </div>
         </div>
         <div className="landing-ledger" aria-hidden="true">
           {["INGESTION_CONFIRMED", "PROJECT_AGENCY_ASSIGNED", "USER_ACCESS_UPDATED", "INGESTION_PREVIEWED"].map((a, i) => (
             <div className="ledger-line" key={a} style={{ animationDelay: `${i * 120}ms` }}>
               <span className="mono small">#{String(1042 - i).padStart(5, "0")}</span>
               <span className="mono small">{a}</span>
-              <span className="mono small muted">sha256 {["9f3a…c21e", "4b07…e9d0", "c1d8…77fa", "0e52…a3b4"][i]}</span>
+              <span className="mono small" style={{ color: "var(--sidebar-muted)" }}>sha256 {["9f3a…c21e", "4b07…e9d0", "c1d8…77fa", "0e52…a3b4"][i]}</span>
             </div>
           ))}
         </div>
+      </div>
+
+      <section className="landing-section alt" aria-labelledby="features-h">
+        <p className="kicker">{t("gateFeaturesKicker")}</p>
+        <h2 id="features-h">{t("gateWhatTitle")}</h2>
+        <p className="lead">{t("gateWhatLead")}</p>
+        <div className="tile-grid">
+          {FEATURE_ITEMS.map(({ icon: Icon, titleKey, textKey }) => (
+            <div className="tile" key={titleKey}>
+              <span className="tile-icon"><Icon size={20} aria-hidden="true" /></span>
+              <h3>{t(titleKey)}</h3>
+              <p>{t(textKey)}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="landing-section" aria-labelledby="how-h">
+        <p className="kicker">{t("gateHowKicker")}</p>
+        <h2 id="how-h">{t("gateHowTitle")}</h2>
+        <p className="lead">{t("gateHowLead")}</p>
+        <div className="tile-grid">
+          {STEP_ITEMS.map(({ icon: Icon, titleKey, textKey }, i) => (
+            <div className="tile" key={titleKey}>
+              <span className="tile-icon"><Icon size={20} aria-hidden="true" /></span>
+              <h3>{i + 1}. {t(titleKey)}</h3>
+              <p>{t(textKey)}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="landing-section" style={{ paddingTop: 0 }} aria-label={t("gateGuardrailsAria")}>
+        <div className="guardrail-note" data-testid="guardrail-note">
+          <LockKeyhole size={22} aria-hidden="true" />
+          <p>
+            <strong>{t("gateGuardrailsHeading")}</strong> {t("gateGuardrailBody")}
+          </p>
+        </div>
+      </section>
+
+      <SkylineFooter />
+      <div className="footer-base">
+        <strong>{t("appTitle")}</strong> &middot; {t("footerNote")} &copy; {new Date().getFullYear()}
       </div>
     </div>
   );
 }
 
 export function AwaitingAccess({ me }) {
+  const { t } = useLang();
   return (
     <div className="landing">
       <SyntheticBanner />
-      <div className="center-card" data-testid="awaiting-access-screen">
-        <p className="kicker">Access pending</p>
-        <h1>Your account is awaiting access</h1>
-        <p className="muted">
-          You are signed in as <strong>{me?.email}</strong>. The Platform Administrator must assign your role and
-          scope (districts or agency) before you can see any project data.
-        </p>
-        <SignOutButton><button className="btn btn-ghost" data-testid="awaiting-sign-out-btn">Sign out</button></SignOutButton>
+      <GateBar />
+      <div className="gate-wrap">
+        <div className="center-card" data-testid="awaiting-access-screen">
+          <p className="kicker">{t("gateAwaitingKicker")}</p>
+          <h1>{t("gateAwaitingTitle")}</h1>
+          <p className="muted">{t("gateAwaitingBody", { email: me?.email || "" })}</p>
+          <SignOutButton><button className="btn btn-ghost" data-testid="awaiting-sign-out-btn">{t("signOut")}</button></SignOutButton>
+        </div>
       </div>
+      <SkylineFooter />
     </div>
   );
 }
 
 export function AccountProblem({ error }) {
+  const { t } = useLang();
   return (
     <div className="landing">
       <SyntheticBanner />
-      <div className="center-card" data-testid="account-problem-screen">
-        <p className="kicker">Access unavailable</p>
-        <h1>{error?.code === "FORBIDDEN" ? "This account cannot access the workspace" : "Could not load your account"}</h1>
-        <p className="muted">{error?.message}</p>
-        <SignOutButton><button className="btn btn-ghost" data-testid="problem-sign-out-btn">Sign out</button></SignOutButton>
+      <GateBar />
+      <div className="gate-wrap">
+        <div className="center-card" data-testid="account-problem-screen">
+          <p className="kicker">{t("gateProblemKicker")}</p>
+          <h1>{error?.code === "FORBIDDEN" ? t("gateProblemForbidden") : t("gateProblemGeneric")}</h1>
+          <p className="muted">{error?.message}</p>
+          <SignOutButton><button className="btn btn-ghost" data-testid="problem-sign-out-btn">{t("signOut")}</button></SignOutButton>
+        </div>
       </div>
+      <SkylineFooter />
     </div>
   );
 }

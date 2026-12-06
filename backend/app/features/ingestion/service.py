@@ -1,8 +1,9 @@
 import hashlib
 import json
 
-from sqlalchemy import func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy import Text, cast, func, literal, select, text
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.orm import Session, defer, joinedload
 
 from app.core import config
 from app.core.errors import ApiError
@@ -27,7 +28,8 @@ BATCH_FIELDS = ["id", "original_filename", "file_sha256", "hash_algorithm", "fil
 
 def _context(db: Session, user: User) -> validator.Context:
     districts = {}
-    rows = db.execute(select(Jurisdiction).where(Jurisdiction.jurisdiction_type == JurisdictionType.DISTRICT)).scalars()
+    rows = db.execute(select(Jurisdiction).options(joinedload(Jurisdiction.parent))
+                      .where(Jurisdiction.jurisdiction_type == JurisdictionType.DISTRICT)).scalars()
     for d in rows:
         if d.parent:
             districts[(d.parent.name.lower(), d.name.lower())] = d.id
@@ -43,6 +45,7 @@ def _context(db: Session, user: User) -> validator.Context:
         agencies=dict(db.execute(select(ImplementingAgency.source_agency_id, ImplementingAgency.id)
                                  .where(ImplementingAgency.source_agency_id.is_not(None),
                                         ImplementingAgency.is_active.is_(True))).all()),
+        agency_districts=dict(db.execute(select(ImplementingAgency.id, ImplementingAgency.district_id)).all()),
     )
 
 
@@ -63,9 +66,13 @@ def _run_validation(db: Session, user: User, ext: str, data: bytes):
     return result, summary, diff
 
 
-def _batch_payload(batch: IngestionBatch, include_issues: bool = True) -> dict:
+_HEAVY_SUMMARY_KEYS = ("issues", "preview_projects", "diff_detail")
+
+
+def _batch_payload(batch: IngestionBatch, include_issues: bool = True, summary: dict | None = None) -> dict:
     data = row_dict(batch, BATCH_FIELDS)
-    summary = batch.validation_summary or {}
+    if summary is None:
+        summary = batch.validation_summary or {}
     data["summary"] = {k: v for k, v in summary.items() if k not in ("issues", "preview_projects", "diff_detail")}
     data["confirm_options"] = batch.confirm_options
     if include_issues:
@@ -137,8 +144,13 @@ def list_batches(db: Session, user: User, offset: int, limit: int) -> tuple[list
     if user.role != Role.PLATFORM_ADMIN:
         q = q.where(IngestionBatch.uploaded_by == user.id)
     total = db.scalar(q.with_only_columns(func.count(IngestionBatch.id)))
-    rows = db.scalars(q.order_by(IngestionBatch.uploaded_at.desc()).offset(offset).limit(limit)).all()
-    return [_batch_payload(b, include_issues=False) for b in rows], total
+    # The list never shows issues / preview rows / diff detail: strip those big keys inside Postgres (jsonb - text[])
+    # and never load the full validation_summary document for every row.
+    light = (IngestionBatch.validation_summary.op("-")(cast(literal(list(_HEAVY_SUMMARY_KEYS)),
+                                                                        ARRAY(Text)))).label("light_summary")
+    rows = db.execute(q.add_columns(light).options(defer(IngestionBatch.validation_summary))
+                      .order_by(IngestionBatch.uploaded_at.desc()).offset(offset).limit(limit)).all()
+    return [_batch_payload(b, include_issues=False, summary=ls or {}) for b, ls in rows], total
 
 
 def _snapshot(obj, sheet: str) -> dict:

@@ -1,0 +1,27 @@
+.lc-card { display: grid; gap: var(--sp-4); }
+.lc-current { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; color: var(--ink-2); font-size: var(--fs-md); }
+.lc-block { display: grid; gap: var(--sp-3); padding: var(--sp-4); border: 1px solid var(--line-soft); border-radius: var(--radius); background: var(--surface-2); }
+.lc-block-title { font-family: var(--serif); font-size: var(--fs-lg); color: var(--ink); margin: 0; }
+.lc-block-sub { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.lc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-4); }
+.lc-grid .lc-wide { grid-column: 1 / -1; }
+.lc-radios { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.lc-radio { display: inline-flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface); cursor: pointer; font-size: var(--fs-md); color: var(--ink); }
+.lc-radio:focus-within { box-shadow: var(--ring); }
+.lc-radio.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.lc-radio input { accent-color: var(--accent); }
+.lc-money { position: relative; display: block; }
+.lc-money > span { position: absolute; left: var(--sp-3); top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.lc-money > input { padding-left: calc(var(--sp-3) + 1.2em); width: 100%; }
+.lc-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); flex-wrap: wrap; }
+.lc-allowed { display: flex; gap: var(--sp-1); flex-wrap: wrap; align-items: center; margin-top: var(--sp-1); }
+.lc-slider-row { display: grid; grid-template-columns: 1fr 110px; gap: var(--sp-3); align-items: center; }
+.lc-slider-row input[type="range"] { width: 100%; accent-color: var(--accent); }
+.lc-note { font-size: var(--fs-sm); color: var(--muted); margin: 0; }
+@media (max-width: 1100px) { .lc-grid { grid-template-columns: 1fr; } }
+
+/* responsive hardening */
+.lc-card, .lc-block, .lc-grid > *, .lc-slider-row > * { min-width: 0; }
+.lc-block input, .lc-block select, .lc-block textarea { max-width: 100%; }
+.lc-radio { min-height: 40px; }
+@media (max-width: 480px) { .lc-slider-row { grid-template-columns: 1fr; } .lc-block { padding: var(--sp-3); } }

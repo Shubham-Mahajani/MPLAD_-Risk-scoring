@@ -1,118 +1,171 @@
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Plus, Search } from "lucide-react";
-import { errorMessage, useApi } from "../../shared/api";
-import { Empty, ErrorNote, Money, PageHeader, Pager, Spinner, Tag, humanize } from "../../shared/ui";
+import { Plus, RotateCcw, Search } from "lucide-react";
+import { invalidate, useDebounced, useFetch, usePrefetch, useUrlFilters } from "../../shared/hooks";
+import {
+  DataTable, Empty, ErrorNote, FilterBar, FormField, Modal, Money, PageHeader, Pager, Skeleton, StatusPill, Tag, TopProgress,
+} from "../../shared/ui";
 import { useCan, useMe, scopeIds } from "../../app/MeContext";
-import { PROJECT_STATUSES, statusTone } from "./statuses";
+import { useLang } from "../../app/lang";
+import { labelProjectStatus } from "../../shared/constants";
+import { PROJECT_STATUSES } from "./statuses";
 import RecommendationForm from "./RecommendationForm";
+import "./projects.css";
 
-function Filters({ filters, setFilters, districts }) {
-  const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value, page: 1 }));
-  return (
-    <div className="filters" data-testid="project-filters">
-      <label className="field grow">
-        <span>Search</span>
-        <div className="input-icon">
-          <Search size={14} />
-          <input value={filters.q} onChange={set("q")} placeholder="Title or source project ID" data-testid="project-search-input" />
-        </div>
-      </label>
-      <label className="field">
-        <span>District</span>
-        <select value={filters.district_id} onChange={set("district_id")} data-testid="project-district-filter">
-          <option value="">All permitted</option>
-          {districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select>
-      </label>
-      <label className="field">
-        <span>Status</span>
-        <select value={filters.project_status} onChange={set("project_status")} data-testid="project-status-filter">
-          <option value="">Any status</option>
-          {PROJECT_STATUSES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
-        </select>
-      </label>
-    </div>
-  );
-}
+// Filter-option facets (districts, categories, agencies): fetched once per user per session on the first /projects request.
+const facetsMemo = { userId: null, data: null };
 
-function ProjectRow({ p, restricted }) {
+const INITIAL = { q: "", district_id: "", project_status: "", category: "", page: 1 };
+
+const ProjectRow = memo(function ProjectRow({ p, restricted, onPrefetch, lang, t }) {
   return (
     <tr data-testid={`project-row-${p.source_project_id}`}>
       <td className="mono small">{p.source_project_id}</td>
-      <td><Link to={`/projects/${p.id}`} className="row-link" data-testid={`project-link-${p.source_project_id}`}>{p.title}</Link></td>
+      <td className="proj-title-cell">
+        <Link to={`/projects/${p.id}`} className="row-link" onMouseEnter={() => onPrefetch(p.id)} onFocus={() => onPrefetch(p.id)} data-testid={`project-link-${p.source_project_id}`}>{p.title}</Link>
+        {p.is_synthetic && <> <Tag tone="warn">{t("projTagSynthetic")}</Tag></>}
+      </td>
       <td>{p.district_name}</td>
       <td>{p.category || <span className="muted">—</span>}</td>
       {!restricted && <td className="right"><Money value={p.sanctioned_amount} /></td>}
-      <td><Tag tone={statusTone(p.project_status)}>{humanize(p.project_status)}</Tag></td>
-      {!restricted && <td>{p.implementing_agency_name || <span className="muted">Unassigned</span>}</td>}
+      <td><StatusPill status={p.project_status}>{labelProjectStatus(p.project_status, lang)}</StatusPill></td>
+      {!restricted && <td>{p.implementing_agency_name || <span className="muted">{t("projUnassigned")}</span>}</td>}
     </tr>
   );
-}
+});
 
 export default function ProjectsPage() {
-  const api = useApi();
   const can = useCan();
   const { me } = useMe();
+  const { lang, t } = useLang();
   const navigate = useNavigate();
   const restricted = me.role === "PLATFORM_ADMIN";
-  const [filters, setFilters] = useState({ q: "", district_id: "", project_status: "", page: 1 });
-  const [districts, setDistricts] = useState([]);
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState(null);
+  const isAgency = me.role === "IMPLEMENTING_AGENCY";
+  const [filters, setFilters] = useUrlFilters(INITIAL);
+  const [agency, setAgency] = useState("");
   const [showForm, setShowForm] = useState(false);
+  const prefetch = usePrefetch();
+  const onPrefetch = useCallback((id) => prefetch(`/projects/${id}`), [prefetch]);
 
-  useEffect(() => {
-    api.get("/jurisdictions", { params: { jurisdiction_type: "DISTRICT" } }).then((r) => {
-      const scope = scopeIds(me);
-      const scoped = ["MP_OFFICE", "DISTRICT_AUTHORITY", "DISTRICT_AUDITOR"].includes(me.role);
-      setDistricts(scoped ? r.data.data.filter((d) => scope.has(d.id) || scope.has(d.parent_jurisdiction_id)) : r.data.data);
-    }).catch(() => {});
-  }, [api, me]);
+  const [wantFacets] = useState(() => !restricted && !(facetsMemo.userId === me.id && facetsMemo.data));
+  const dq = useDebounced(filters.q, 300);
+  const q = useFetch("/projects", { ...filters, q: dq, page_size: 20, include_facets: wantFacets ? 1 : undefined });
+  if (!restricted && q.meta?.facets) {
+    facetsMemo.userId = me.id;
+    facetsMemo.data = q.meta.facets;
+  }
+  const facets = !restricted ? (q.meta?.facets || (facetsMemo.userId === me.id ? facetsMemo.data : null)) : null;
 
-  const load = useCallback(async () => {
-    const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== ""));
-    try {
-      const r = await api.get("/projects", { params: { ...params, page_size: 20 } });
-      setResult(r.data);
-      setError(null);
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  }, [api, filters]);
+  const jur = useFetch("/jurisdictions", { jurisdiction_type: "DISTRICT" }, { enabled: restricted || showForm || (!facets && q.data != null) });
+  const allDistricts = useMemo(() => jur.data || [], [jur.data]);
 
-  useEffect(() => {
-    const t = setTimeout(load, 250);
-    return () => clearTimeout(t);
-  }, [load]);
+  const districts = useMemo(() => {
+    if (facets?.districts) return facets.districts;
+    if (isAgency) return [];
+    const scope = scopeIds(me);
+    const scoped = ["MP_OFFICE", "DISTRICT_AUTHORITY", "DISTRICT_AUDITOR"].includes(me.role);
+    return scoped ? allDistricts.filter((d) => scope.has(d.id) || scope.has(d.parent_jurisdiction_id)) : allDistricts;
+  }, [facets, allDistricts, me, isAgency]);
+
+  const categories = useMemo(() => facets?.categories || [], [facets]);
+  const agencies = useMemo(() => facets?.agencies || [], [facets]);
+
+  const error = q.error;
+  const result = useMemo(() => (q.data ? { data: q.data, meta: q.meta } : null), [q.data, q.meta]);
+  const loading = q.loading;
+
+  const set = (k) => (e) => setFilters({ [k]: e.target.value });
+  const dirty = filters.q !== "" || filters.district_id !== "" || filters.project_status !== "" || filters.category !== "" || agency !== "";
+  const rows = result ? result.data.filter((p) => !agency || p.implementing_agency_name === agency) : [];
 
   return (
     <div className="page" data-testid="projects-page">
-      <PageHeader kicker="Register" title="Projects you are permitted to see">
+      <PageHeader kicker={t("projKicker")} title={t("projTitle")}>
         {can("project.create_recommendation") && (
-          <button className="btn btn-primary" onClick={() => setShowForm((s) => !s)} data-testid="new-recommendation-btn">
-            <Plus size={15} /> New recommendation
+          <button className="btn btn-primary" onClick={() => setShowForm(true)} data-testid="new-recommendation-btn">
+            <Plus size={15} /> {t("projNewRecBtn")}
           </button>
         )}
       </PageHeader>
-      {showForm && <RecommendationForm districts={districts} onDone={(created) => navigate(`/projects/${created.id}`, { state: { created: true } })} />}
-      <Filters filters={filters} setFilters={setFilters} districts={districts} />
-      <ErrorNote error={error} />
-      {!result && !error && <Spinner />}
-      {result && result.data.length === 0 && (
-        <Empty title="No projects in your scope yet">Imported or recommended projects you are permitted to see will appear here.</Empty>
-      )}
-      {result && result.data.length > 0 && (
-        <div className="table-wrap">
-          <table className="table" data-testid="projects-table">
-            <thead>
-              <tr><th>Source ID</th><th>Title</th><th>District</th><th>Category</th>{!restricted && <th className="right">Sanctioned</th>}<th>Status</th>{!restricted && <th>Implementing agency</th>}</tr>
-            </thead>
-            <tbody>{result.data.map((p) => <ProjectRow key={p.id} p={p} restricted={restricted} />)}</tbody>
-          </table>
+
+      <Modal open={showForm} onClose={() => setShowForm(false)} title={t("projRecommendModalTitle")} size="lg" testId="recommendation-modal">
+        <RecommendationForm districts={allDistricts.length ? allDistricts : districts}
+          onDone={(created) => { facetsMemo.data = null; invalidate("/projects"); invalidate("/dashboard"); setShowForm(false); navigate(`/projects/${created.id}`, { state: { created: true } }); }} />
+      </Modal>
+
+      <FilterBar testId="project-filters"
+        actions={dirty && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setFilters({ q: "", district_id: "", project_status: "", category: "" }); setAgency(""); }} data-testid="project-filters-reset">
+            <RotateCcw size={13} /> {t("projReset")}
+          </button>
+        )}>
+        <div className="field grow">
+          <label className="field-label" htmlFor="proj-q">{t("search")}</label>
+          <div className="input-icon">
+            <Search size={14} aria-hidden="true" />
+            <input id="proj-q" value={filters.q} onChange={set("q")} placeholder={t("projSearchPlaceholder")} data-testid="project-search-input" />
+          </div>
         </div>
+        <FormField label={t("projDistrictFilter")} htmlFor="proj-district">
+          <select id="proj-district" value={filters.district_id} onChange={set("district_id")} data-testid="project-district-filter">
+            <option value="">{isAgency ? t("projAllMyDistricts") : t("projAllPermitted")}</option>
+            {districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+        </FormField>
+        <FormField label={t("projStatusFilter")} htmlFor="proj-status">
+          <select id="proj-status" value={filters.project_status} onChange={set("project_status")} data-testid="project-status-filter">
+            <option value="">{t("projAnyStatus")}</option>
+            {PROJECT_STATUSES.map((s) => <option key={s} value={s}>{labelProjectStatus(s, lang)}</option>)}
+          </select>
+        </FormField>
+        {(!restricted || filters.category) && (
+          <FormField label={t("projCategoryFilter")} htmlFor="proj-category">
+            <select id="proj-category" value={filters.category} onChange={set("category")} data-testid="project-category-filter">
+              <option value="">{t("projAnyCategory")}</option>
+              {(categories.includes(filters.category) || !filters.category ? categories : [...categories, filters.category]).map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </FormField>
+        )}
+        {!restricted && agencies.length > 0 && (
+          <FormField label={t("projAgencyFilter")} htmlFor="proj-agency">
+            <select id="proj-agency" value={agency} onChange={(e) => setAgency(e.target.value)} data-testid="project-agency-filter">
+              <option value="">{t("projAnyAgency")}</option>
+              {agencies.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </FormField>
+        )}
+      </FilterBar>
+
+      <div aria-live="polite">
+        <ErrorNote error={error} testId="projects-error" />
+        <TopProgress active={q.isValidating && !!result} />
+        {loading && !result && <Skeleton lines={6} height={44} testId="projects-loading" />}
+      </div>
+
+      {result && rows.length === 0 && (
+        <Empty title={dirty ? t("projEmptyMatchTitle") : t("projEmptyScopeTitle")}>
+          {dirty ? t("projEmptyMatchBody") : t("projEmptyScopeBody")}
+        </Empty>
       )}
-      {result && <Pager meta={result.meta} onPage={(page) => setFilters((f) => ({ ...f, page }))} />}
+      {result && rows.length > 0 && (
+        <>
+          <div className="proj-list-meta"><span>{t("projCountInScope", { n: result.meta.total, unit: t(result.meta.total === 1 ? "mapProjectSingle" : "mapProjectPlural") })}</span></div>
+          <DataTable caption={t("projTableCaption")} testId="projects-table-wrap">
+            <thead>
+              <tr>
+                <th>{t("projColSourceId")}</th><th>{t("projColTitle")}</th><th>{t("projColDistrict")}</th><th>{t("projColCategory")}</th>
+                {!restricted && <th className="right">{t("projColSanctioned")}</th>}
+                <th>{t("projColStatus")}</th>
+                {!restricted && <th>{t("projColAgency")}</th>}
+              </tr>
+            </thead>
+            <tbody data-testid="projects-table">
+              {rows.map((p) => <ProjectRow key={p.id} p={p} restricted={restricted} onPrefetch={onPrefetch} lang={lang} t={t} />)}
+            </tbody>
+          </DataTable>
+        </>
+      )}
+      {result && <Pager meta={result.meta} onPage={(page) => setFilters({ page })} />}
     </div>
   );
 }

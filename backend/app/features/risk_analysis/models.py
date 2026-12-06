@@ -4,7 +4,7 @@ from decimal import Decimal
 from sqlalchemy import (Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text,
                         UniqueConstraint, func, text)
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
 from app.shared.base import new_id, utcnow
@@ -87,6 +87,9 @@ class RiskAssessment(Base):
     is_latest: Mapped[bool] = mapped_column(Boolean, default=True)
     assessed_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
     assessed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    detectors = relationship("DetectorResult", order_by="DetectorResult.detector_type")
+    scoring_config = relationship("ScoringConfig")
 
 
 class DetectorResult(Base):

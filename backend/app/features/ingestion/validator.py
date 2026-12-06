@@ -47,6 +47,7 @@ class Context:
     existing_document_ids: set
     existing_contractors: dict         # source_contractor_id -> name
     agencies: dict                     # source_agency_id -> agency_id
+    agency_districts: dict = field(default_factory=dict)  # agency_id -> district_id (absent/None = no district)
 
 
 @dataclass
@@ -263,6 +264,13 @@ def _validate_projects(result, sheet, ctx, file_projects):
             if agency_id is None:
                 rc.issue("implementing_agency_id", Severity.WARNING, "UNKNOWN_REFERENCE",
                          f"Agency '{agency_src}' is not registered; the project is imported without an agency.")
+            else:
+                agency_district = ctx.agency_districts.get(agency_id)
+                if agency_district and district_id and agency_district != district_id:
+                    rc.issue("implementing_agency_id", Severity.ERROR, "AGENCY_DISTRICT_MISMATCH",
+                             f"Agency '{agency_src}' belongs to a different district than this project's district; "
+                             "an agency can only be linked to projects in its own district.")
+                    agency_id = None
         specs = {k[5:]: (None if v is None else str(v)) for k, v in row.values.items() if k.startswith("spec_")}
         record = {"source_project_id": pid, "title": title, "description": rc.text("description"),
                   "category": rc.text("category"), "district_id": district_id,

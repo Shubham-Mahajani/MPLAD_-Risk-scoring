@@ -103,6 +103,7 @@ class Project(Base):
 
     district: Mapped[Jurisdiction] = relationship()
     implementing_agency: Mapped[ImplementingAgency | None] = relationship()
+    ingestion_batch = relationship("IngestionBatch")
 
 
 class ProjectAssignment(Base):
