@@ -2,7 +2,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.features.project_management.models import ImplementingAgency, Jurisdiction
+from app.features.project_management.models import Contractor, ImplementingAgency, Jurisdiction
 from app.shared.enums import JurisdictionType
 
 SYNTHETIC_STATES = {
@@ -28,6 +28,21 @@ LEGACY_AGENCY_NAMES = {"SYN-IA-001": "Kestrel Rural Works Division (Synthetic)",
                        "SYN-IA-004": "Northbrook Block Development Office (Synthetic)",
                        "SYN-IA-005": "Saltmere Water Works Board (Synthetic)"}
 LEGACY_CONSTITUENCY_NAME = "Kestrel Synthetic Constituency"
+# Synthetic contractor firms come from the sample workbook (scripts/generate_sample_workbook.py CONTRACTORS); the seed
+# never creates them, it only renames rows an earlier import stored under the old names so a re-import of the new
+# workbook does not hit the importer's DUPLICATE_EXISTING (same contractor_id, different name) error.
+SYNTHETIC_CONTRACTORS = {
+    "SYN-CTR-001": "Sahyadri Infra Works (Synthetic)", "SYN-CTR-002": "Bhima Constructions (Synthetic)",
+    "SYN-CTR-003": "Shivar Civil Works (Synthetic)", "SYN-CTR-004": "Mauli Builders (Synthetic)",
+    "SYN-CTR-005": "Ekvira Infra Projects (Synthetic)", "SYN-CTR-006": "Malnad Enterprises (Synthetic)",
+    "SYN-CTR-007": "Hoysala Civil Contractors (Synthetic)", "SYN-CTR-008": "Godavari Infra Works (Synthetic)",
+}
+LEGACY_CONTRACTOR_NAMES = {
+    "SYN-CTR-001": "Fictional Builders Alder (Synthetic)", "SYN-CTR-002": "Fictional Builders Birch (Synthetic)",
+    "SYN-CTR-003": "Fictional Builders Cedar (Synthetic)", "SYN-CTR-004": "Fictional Builders Deodar (Synthetic)",
+    "SYN-CTR-005": "Fictional Builders Elm (Synthetic)", "SYN-CTR-006": "Fictional Builders Fir (Synthetic)",
+    "SYN-CTR-007": "Fictional Builders Gulmohar (Synthetic)", "SYN-CTR-008": "Fictional Builders Hazel (Synthetic)",
+}
 
 
 def rename_legacy_synthetic(db: Session) -> list[str]:
@@ -61,6 +76,12 @@ def rename_legacy_synthetic(db: Session) -> list[str]:
         row = db.scalar(select(ImplementingAgency).where(ImplementingAgency.source_agency_id == source_id,
                                                          ImplementingAgency.is_synthetic.is_(True)))
         if row is not None and row.name == LEGACY_AGENCY_NAMES[source_id]:
+            row.name = name
+            renamed.append(name)
+    for source_id, name in SYNTHETIC_CONTRACTORS.items():
+        row = db.scalar(select(Contractor).where(Contractor.source_contractor_id == source_id,
+                                                 Contractor.is_synthetic.is_(True)))
+        if row is not None and row.name == LEGACY_CONTRACTOR_NAMES[source_id]:
             row.name = name
             renamed.append(name)
     db.flush()

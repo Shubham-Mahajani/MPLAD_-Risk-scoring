@@ -4,7 +4,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 import app.features.ingestion.models  # noqa: F401  (register all mappers)
-from app.features.project_management.models import ImplementingAgency, Jurisdiction
+from app.features.project_management.models import Contractor, ImplementingAgency, Jurisdiction
 from app.seed import reference_data as rd
 from app.shared.enums import JurisdictionType
 
@@ -14,6 +14,7 @@ def db():
     eng = create_engine("sqlite://")
     Jurisdiction.__table__.create(eng)
     ImplementingAgency.__table__.create(eng)
+    Contractor.__table__.create(eng)
     with Session(eng) as s:
         yield s
 
@@ -33,6 +34,8 @@ def _seed_legacy(db):
     for sid, name in rd.LEGACY_AGENCY_NAMES.items():
         db.add(ImplementingAgency(source_agency_id=sid, name=name, agency_type="SYNTHETIC_DEMO",
                                   district_id=dist["SYN-AR-KES"].id, is_synthetic=True))
+    for sid, name in rd.LEGACY_CONTRACTOR_NAMES.items():
+        db.add(Contractor(source_contractor_id=sid, name=name, is_synthetic=True))
     db.commit()
     return {c: j.id for c, j in dist.items()}
 
@@ -67,3 +70,31 @@ def test_renamed_rows_not_touched_twice_and_custom_names_kept(db):
     db.commit()
     assert rd.rename_legacy_synthetic(db) == []
     assert db.scalar(select(Jurisdiction).where(Jurisdiction.district_code == "SYN-AR-MAR")).name == "Custom Admin Edited Name"
+
+
+def test_legacy_contractors_renamed_to_match_the_sample_workbook(db):
+    _seed_legacy(db)
+    rd.seed_reference_data(db)
+    db.commit()
+    got = {c.source_contractor_id: c.name for c in db.scalars(select(Contractor))}
+    assert got == rd.SYNTHETIC_CONTRACTORS
+    assert rd.rename_legacy_synthetic(db) == []  # idempotent
+
+
+def test_contractor_names_match_generator():
+    import importlib.util, pathlib
+    path = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "generate_sample_workbook.py"
+    spec = importlib.util.spec_from_file_location("gen_sample_workbook", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert dict(mod.CONTRACTORS) == rd.SYNTHETIC_CONTRACTORS
+
+
+def test_custom_contractor_names_are_kept(db):
+    _seed_legacy(db)
+    row = db.scalar(select(Contractor).where(Contractor.source_contractor_id == "SYN-CTR-002"))
+    row.name = "Admin Edited Contractor"
+    db.commit()
+    rd.rename_legacy_synthetic(db)
+    db.commit()
+    assert db.scalar(select(Contractor).where(Contractor.source_contractor_id == "SYN-CTR-002")).name == "Admin Edited Contractor"
