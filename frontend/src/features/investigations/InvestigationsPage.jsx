@@ -3,36 +3,37 @@ import { Link } from "react-router-dom";
 import { errorMessage, useApi } from "../../shared/api";
 import { Empty, ErrorNote, PageHeader, Pager, Spinner, Tag, formatDateTime, humanize } from "../../shared/ui";
 import { useCan } from "../../app/MeContext";
+import { useLang } from "../../app/lang";
 import { INV_STATUSES, invStatusTone, outcomeTone } from "./labels";
 import CreateInvestigationButton from "./CreateInvestigationButton";
 import "./investigations.css";
 
-function Filters({ filters, setFilters }) {
+function Filters({ filters, setFilters, t }) {
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value, page: 1 }));
   return (
     <div className="filters" data-testid="investigation-filters">
-      <label className="field"><span>Status</span>
+      <label className="field"><span>{t("invFilterStatus")}</span>
         <select value={filters.investigation_status} onChange={set("investigation_status")} data-testid="investigation-status-filter">
-          <option value="">All statuses</option>
+          <option value="">{t("projAnyStatus")}</option>
           {INV_STATUSES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
         </select>
       </label>
-      <label className="field"><span>Project ID</span>
-        <input value={filters.project_id} onChange={set("project_id")} placeholder="prj_…" data-testid="investigation-project-filter" />
+      <label className="field"><span>{t("invFilterProjectId")}</span>
+        <input value={filters.project_id} onChange={set("project_id")} placeholder={t("invProjectIdPlaceholder")} data-testid="investigation-project-filter" />
       </label>
     </div>
   );
 }
 
-function Row({ i }) {
+function Row({ i, t }) {
   return (
     <tr data-testid={`investigation-row-${i.id}`}>
       <td><Link to={`/investigations/${i.id}`} className="row-link" data-testid={`investigation-link-${i.id}`}>{i.title}</Link>
         <div className="mono small muted">{i.id}</div></td>
       <td>{i.project?.title}<div className="mono small muted">{i.project?.source_project_id} · {i.project?.district_name}</div></td>
       <td><Tag tone={invStatusTone(i.investigation_status)}>{humanize(i.investigation_status)}</Tag></td>
-      <td>{i.outcome ? <Tag tone={outcomeTone(i.outcome)}>{humanize(i.outcome)}</Tag> : <span className="muted small">Pending</span>}</td>
-      <td className="small">{i.assigned_reviewer?.display_name || i.assigned_reviewer?.email || <span className="muted">Unassigned</span>}</td>
+      <td>{i.outcome ? <Tag tone={outcomeTone(i.outcome)}>{humanize(i.outcome)}</Tag> : <span className="muted small">{t("invPending")}</span>}</td>
+      <td className="small">{i.assigned_reviewer?.display_name || i.assigned_reviewer?.email || <span className="muted">{t("projUnassigned")}</span>}</td>
       <td className="small">{formatDateTime(i.opened_at)}</td>
     </tr>
   );
@@ -41,6 +42,7 @@ function Row({ i }) {
 export default function InvestigationsPage() {
   const api = useApi();
   const can = useCan();
+  const { t } = useLang();
   const [filters, setFilters] = useState({ investigation_status: "", project_id: "", page: 1 });
   const [state, setState] = useState({ items: null, meta: null, error: null });
 
@@ -56,22 +58,22 @@ export default function InvestigationsPage() {
   }, [api, filters, allowed]);
   useEffect(load, [load]);
 
-  if (!allowed) return <div className="page"><Empty title="Not permitted" testId="investigations-not-permitted">Your role does not have access to investigations.</Empty></div>;
+  if (!allowed) return <div className="page"><Empty title={t("invNotPermittedTitle")} testId="investigations-not-permitted">{t("invNotPermittedBody")}</Empty></div>;
   return (
     <div className="page" data-testid="investigations-page">
-      <PageHeader kicker="Human review" title="Investigations">
+      <PageHeader kicker={t("invKicker")} title={t("investigations")}>
         {can("investigation.create") && <CreateInvestigationButton onCreated={load} />}
       </PageHeader>
-      <p className="notice">Opening a case never changes the project's own status. Outcomes are recorded only by a human reviewer.</p>
-      <Filters filters={filters} setFilters={setFilters} />
+      <p className="notice">{t("invNotice")}</p>
+      <Filters filters={filters} setFilters={setFilters} t={t} />
       <ErrorNote error={state.error} testId="investigations-error" />
       {!state.items ? <Spinner /> : state.items.length === 0 ? (
-        <Empty title="No investigations match" testId="investigations-empty">Cases opened from the risk queue or a project will appear here.</Empty>
+        <Empty title={t("invEmptyTitle")} testId="investigations-empty">{t("invEmptyBody")}</Empty>
       ) : (
         <div className="table-wrap">
           <table className="table" data-testid="investigations-table">
-            <thead><tr><th>Case</th><th>Project</th><th>Status</th><th>Outcome</th><th>Reviewer</th><th>Opened</th></tr></thead>
-            <tbody>{state.items.map((i) => <Row key={i.id} i={i} />)}</tbody>
+            <thead><tr><th>{t("invColCase")}</th><th>{t("rqColProject")}</th><th>{t("invFilterStatus")}</th><th>{t("invColOutcome")}</th><th>{t("invColReviewer")}</th><th>{t("invColOpened")}</th></tr></thead>
+            <tbody>{state.items.map((i) => <Row key={i.id} i={i} t={t} />)}</tbody>
           </table>
         </div>
       )}

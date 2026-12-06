@@ -4,6 +4,7 @@
 .dropzone:focus-within { box-shadow: var(--ring); }
 .dropzone-title { font-family: var(--serif); font-size: var(--fs-xl); margin: var(--sp-2) 0 var(--sp-1); }
 .dropzone-actions { display: flex; gap: var(--sp-3); justify-content: center; flex-wrap: wrap; margin-top: var(--sp-4); }
+.dropzone-actions .btn, .success-links .btn { min-width: 190px; min-height: 44px; justify-content: center; }
 .dropzone-file { display: inline-flex; gap: var(--sp-2); align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-pill); padding: 6px 14px; margin-top: var(--sp-3); }
 .sample-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-3); margin-top: var(--sp-4); }
 .sample-link { display: flex; gap: var(--sp-3); align-items: flex-start; border: 1px solid var(--line-soft); border-radius: var(--radius); padding: var(--sp-3); background: var(--surface); color: inherit; text-decoration: none; }

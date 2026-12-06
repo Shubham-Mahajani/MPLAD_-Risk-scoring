@@ -34,7 +34,8 @@
 .activity li { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); padding-bottom: var(--sp-2); border-bottom: 1px solid var(--line-soft); }
 .activity li:last-child { border-bottom: 0; }
 .activity .when { color: var(--muted); white-space: nowrap; }
-.quick { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.quick { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--sp-2); }
+.quick .btn { width: 100%; min-height: 42px; justify-content: space-between; white-space: normal; text-align: left; }
 .dash-empty { color: var(--muted); font-size: var(--fs-md); margin: 0; padding: var(--sp-3) 0; }
 
 /* responsive hardening */

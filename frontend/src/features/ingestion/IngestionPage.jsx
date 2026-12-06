@@ -7,30 +7,35 @@ import { Card, DataTable, Empty, ErrorNote, NoAccess, PageHeader, Skeleton, Step
 import IssuesTable, { SeverityCards } from "./IssuesTable";
 import DiffPanel from "./DiffPanel";
 import { useCan } from "../../app/MeContext";
+import { useLang } from "../../app/lang";
 import "./ingestion.css";
 
-const STEPS = [
-  { label: "Upload", description: "Choose a workbook" },
-  { label: "Review preview", description: "Check issues and changes" },
-  { label: "Confirm", description: "Import to the register" },
-];
 const ALLOWED = [".xlsx", ".csv"];
+const SHEET_KEYS = {
+  projects: "ingSheetProjects",
+  payments: "ingSheetPayments",
+  contractors: "ingSheetContractors",
+  progress: "ingSheetProgress",
+  documents: "ingSheetDocuments",
+};
 
 function CopyHash({ value }) {
+  const { t } = useLang();
   const toast = useToast();
   const copy = async () => {
-    try { await navigator.clipboard.writeText(value); toast.success("SHA-256 copied"); } catch { toast.warn("Copy is not available in this browser"); }
+    try { await navigator.clipboard.writeText(value); toast.success(t("ingCopyShaOk")); } catch { toast.warn(t("ingCopyUnavailable")); }
   };
   return (
     <span className="hash-row" data-testid="batch-sha256">
       <span className="muted small">SHA-256</span> <code className="mono small hash">{value}</code>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={copy} aria-label="Copy SHA-256" data-testid="copy-sha256-btn"><Copy size={13} /> Copy</button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={copy} aria-label={t("ingCopyShaAria")} data-testid="copy-sha256-btn"><Copy size={13} /> {t("rpCopy")}</button>
     </span>
   );
 }
 
 function UploadBox({ onUploaded }) {
   const api = useApi();
+  const { t } = useLang();
   const input = useRef(null);
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -42,7 +47,7 @@ function UploadBox({ onUploaded }) {
     if (!f) return setFile(null);
     if (!ALLOWED.some((ext) => f.name.toLowerCase().endsWith(ext))) {
       setFile(null);
-      return setError({ code: "UNSUPPORTED_FILE_TYPE", message: "Only .xlsx workbooks or .csv project files can be imported.", details: [] });
+      return setError({ code: "UNSUPPORTED_FILE_TYPE", message: t("ingUnsupportedFile"), details: [] });
     }
     setFile(f);
   };
@@ -67,31 +72,31 @@ function UploadBox({ onUploaded }) {
   };
 
   return (
-    <Card title="Step 1 · Upload a workbook for validation" subtitle="Nothing is saved to the register until you confirm in step 3." testId="upload-panel">
+    <Card title={t("ingUploadCardTitle")} subtitle={t("ingUploadCardSub")} testId="upload-panel">
       <div className={`dropzone${drag ? " drag" : ""}`} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={onDrop} data-testid="dropzone">
         <FileSpreadsheet size={32} aria-hidden="true" />
-        <p className="dropzone-title">Drag and drop a file here</p>
-        <p className="muted small">.xlsx (sheets: Projects, Payments, Contractors, Progress, Documents) or a .csv of projects. Maximum 10 MB; the server rejects larger files.</p>
-        <input ref={input} id="ingestion-file" className="sr-only" type="file" accept=".xlsx,.csv" onChange={(e) => pick(e.target.files?.[0] || null)} data-testid="ingestion-file-input" aria-label="Workbook file" aria-describedby="ingestion-preview-hint" />
+        <p className="dropzone-title">{t("ingDropTitle")}</p>
+        <p className="muted small">{t("ingDropHelp")}</p>
+        <input ref={input} id="ingestion-file" className="sr-only" type="file" accept=".xlsx,.csv" onChange={(e) => pick(e.target.files?.[0] || null)} data-testid="ingestion-file-input" aria-label={t("ingFileInputAria")} aria-describedby="ingestion-preview-hint" />
         {file && <div className="dropzone-file" data-testid="selected-file"><FileSpreadsheet size={15} /> <strong>{file.name}</strong> <span className="muted small">{(file.size / 1024).toFixed(1)} KB</span></div>}
         <div className="dropzone-actions">
-          <button type="button" className="btn btn-ghost" onClick={() => input.current?.click()} data-testid="choose-file-btn">Choose file</button>
+          <button type="button" className="btn btn-ghost" onClick={() => input.current?.click()} data-testid="choose-file-btn">{t("ingChooseFile")}</button>
           <button type="button" className="btn btn-primary" disabled={!file || busy} onClick={submit} data-testid="ingestion-preview-btn">
-            <Upload size={15} /> {busy ? "Validating…" : "Validate & preview"}
+            <Upload size={15} /> {busy ? t("ingValidating") : t("ingValidatePreview")}
           </button>
         </div>
-        <p className="muted small" id="ingestion-preview-hint" data-testid="ingestion-preview-hint">{busy ? "Validating your file..." : file ? "Ready. Validating does not save anything to the register." : "Choose a file first to enable Validate & preview."}</p>
+        <p className="muted small" id="ingestion-preview-hint" data-testid="ingestion-preview-hint">{busy ? t("ingHintBusy") : file ? t("ingHintReady") : t("ingHintPick")}</p>
       </div>
-      <div className="sr-only" aria-live="polite">{busy ? "Validating the workbook" : ""}</div>
+      <div className="sr-only" aria-live="polite">{busy ? t("ingSrValidating") : ""}</div>
       <ErrorNote error={error} testId="upload-error" />
       <div className="sample-links" data-testid="sample-links">
         <a className="sample-link" href="/sample_data/synthetic_mplads_workbook.xlsx" download data-testid="sample-workbook-link">
           <Download size={18} aria-hidden="true" />
-          <span><strong>Synthetic sample workbook</strong><span className="muted small">A first import into an empty register: mostly new records, plus a few deliberate errors and warnings to show validation.</span></span>
+          <span><strong>{t("ingSample1Title")}</strong><span className="muted small">{t("ingSample1Body")}</span></span>
         </a>
         <a className="sample-link" href="/sample_data/synthetic_mplads_workbook_corrected.xlsx" download data-testid="sample-workbook-corrected-link">
           <Download size={18} aria-hidden="true" />
-          <span><strong>Corrected sample workbook</strong><span className="muted small">Upload it after the first one to see the diff: new, updated, unchanged, conflicting and potentially removed records.</span></span>
+          <span><strong>{t("ingSample2Title")}</strong><span className="muted small">{t("ingSample2Body")}</span></span>
         </a>
       </div>
     </Card>
@@ -99,6 +104,7 @@ function UploadBox({ onUploaded }) {
 }
 
 function SheetSummary({ sheets }) {
+  const { t } = useLang();
   const names = ["projects", "payments", "contractors", "progress", "documents"];
   return (
     <div className="sheet-grid" data-testid="sheet-summary">
@@ -106,13 +112,13 @@ function SheetSummary({ sheets }) {
         const s = sheets?.[n];
         return (
           <div className="sheet-card" key={n} data-testid={`sheet-summary-${n}`}>
-            <div className="sheet-name">{humanize(n)}</div>
+            <div className="sheet-name">{t(SHEET_KEYS[n])}</div>
             {s ? (
               <>
-                <div className="sheet-big num">{s.accepted}<span className="muted small"> / {s.total} accepted</span></div>
-                <div className="small"><span className="sev-error">{s.rejected} rejected</span>{s.skipped ? ` · ${s.skipped} reused` : ""} · <span className="sev-warning">{s.warnings} warnings</span></div>
+                <div className="sheet-big num">{s.accepted}<span className="muted small">{t("ingAcceptedSuffix", { total: s.total })}</span></div>
+                <div className="small"><span className="sev-error">{t("ingRejectedCount", { n: s.rejected })}</span>{s.skipped ? t("ingReusedSuffix", { n: s.skipped }) : ""} · <span className="sev-warning">{t("ingWarningsCount", { n: s.warnings })}</span></div>
               </>
-            ) : <div className="muted small">Not provided</div>}
+            ) : <div className="muted small">{t("projNotProvided")}</div>}
           </div>
         );
       })}
@@ -122,19 +128,24 @@ function SheetSummary({ sheets }) {
 
 function SuccessSummary({ batch }) {
   const canRun = useCan()("risk.run");
+  const { t } = useLang();
   const c = batch.summary?.created || {};
   const added = ["projects", "payments", "progress", "documents"].reduce((n, k) => n + (c[k] || 0), 0);
   return (
     <div className="success-card" data-testid="import-success">
       <CheckCircle2 size={36} className="sev-info" aria-hidden="true" />
-      <h3 className="section-title">Import complete</h3>
+      <h3 className="section-title">{t("ingSuccessTitle")}</h3>
       <p className="notice ok" data-testid="batch-confirmed-note">
-        Confirmed {formatDateTime(batch.confirmed_at)}. Added {added} record{added === 1 ? "" : "s"}, updated {c.updated || 0}, withdrawn {c.withdrawn || 0}, conflicts skipped {c.conflicting_skipped || 0}. Rejected rows were not saved.
+        {t("ingSuccessNote", {
+          when: formatDateTime(batch.confirmed_at), added,
+          recUnit: t(added === 1 ? "ingRecSingle" : "ingRecPlural"),
+          updated: c.updated || 0, withdrawn: c.withdrawn || 0, skipped: c.conflicting_skipped || 0,
+        })}
       </p>
       <div className="success-links">
-        <Link className="btn btn-primary" to="/projects" data-testid="goto-projects-link">View projects</Link>
-        <Link className="btn btn-ghost" to="/risk-queue" data-testid="goto-risk-queue-link">{canRun ? "Run risk analysis" : "Open risk queue"}</Link>
-        <Link className="btn btn-ghost" to="/ingestion" data-testid="upload-another-link">Upload another file</Link>
+        <Link className="btn btn-primary" to="/projects" data-testid="goto-projects-link">{t("ingViewProjects")}</Link>
+        <Link className="btn btn-ghost" to="/risk-queue" data-testid="goto-risk-queue-link">{canRun ? t("ingRunRisk") : t("ingOpenQueue")}</Link>
+        <Link className="btn btn-ghost" to="/ingestion" data-testid="upload-another-link">{t("ingUploadAnother")}</Link>
       </div>
     </div>
   );
@@ -142,6 +153,7 @@ function SuccessSummary({ batch }) {
 
 function BatchView({ batch, onConfirmed, duplicateOf }) {
   const api = useApi();
+  const { t } = useLang();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [options, setOptions] = useState({ apply_updates: false, withdraw_missing: false });
@@ -160,7 +172,6 @@ function BatchView({ batch, onConfirmed, duplicateOf }) {
       const e = errorMessage(err);
       setError(e);
       if (err?.response?.status === 409) {
-        // Already confirmed (double click / second tab) or records changed: refresh the batch state.
         api.get(`/ingestion/${batch.id}`).then((r) => onConfirmed(r.data.data, { silent: true })).catch(() => {});
       }
     } finally {
@@ -168,30 +179,33 @@ function BatchView({ batch, onConfirmed, duplicateOf }) {
     }
   };
 
+  const dupStatusKey = duplicateOf ? `pill${String(duplicateOf.status || "").toUpperCase()}` : null;
+  const dupStatus = dupStatusKey && t(dupStatusKey) !== dupStatusKey ? t(dupStatusKey) : humanize(duplicateOf?.status);
+
   return (
     <div data-testid="batch-view">
       <Card testId="batch-card">
         <div className="batch-head">
           <div>
-            <p className="kicker">Import batch <span className="mono">{batch.id}</span></p>
+            <p className="kicker">{t("ingBatchKicker")} <span className="mono">{batch.id}</span></p>
             <h2 className="panel-title">{batch.original_filename}</h2>
             <p className="small muted">{(batch.file_size / 1024).toFixed(1)} KB</p>
             <CopyHash value={batch.file_sha256} />
           </div>
-          <Tag tone={confirmed ? "ok" : "info"} testId="batch-status">{confirmed ? "Confirmed" : "Preview — not yet imported"}</Tag>
+          <Tag tone={confirmed ? "ok" : "info"} testId="batch-status">{confirmed ? t("ingBatchConfirmed") : t("ingBatchPreviewStatus")}</Tag>
         </div>
         {!confirmed && duplicateOf && (
           <div className="notice warn" role="status" data-testid="same-file-warning">
-            <AlertTriangle size={15} /> This exact file (same SHA-256) was already uploaded on {formatDateTime(duplicateOf.uploaded_at)} ({humanize(duplicateOf.status)}). Importing it again will typically find nothing new.
+            <AlertTriangle size={15} /> {t("ingDuplicateWarn", { when: formatDateTime(duplicateOf.uploaded_at), status: dupStatus })}
           </div>
         )}
         <SeverityCards s={s} />
         <div className="totals" data-testid="batch-totals">
-          <span><strong className="num">{s.accepted_rows}</strong> rows accepted</span>
-          <span className="sev-error"><strong className="num">{s.rejected_rows}</strong> rows rejected</span>
-          <span className="sev-error"><strong className="num">{s.error_count}</strong> errors</span>
-          <span className="sev-warning"><strong className="num">{s.warning_count}</strong> warnings</span>
-          <span className="sev-info"><strong className="num">{s.info_count}</strong> info</span>
+          <span><strong className="num">{s.accepted_rows}</strong> {t("ingRowsAccepted")}</span>
+          <span className="sev-error"><strong className="num">{s.rejected_rows}</strong> {t("ingRowsRejected")}</span>
+          <span className="sev-error"><strong className="num">{s.error_count}</strong> {t("ingErrorsWord")}</span>
+          <span className="sev-warning"><strong className="num">{s.warning_count}</strong> {t("ingWarningsWord")}</span>
+          <span className="sev-info"><strong className="num">{s.info_count}</strong> {t("ingInfoWord")}</span>
         </div>
         <SheetSummary sheets={s.sheets} />
         {s.blocking_errors?.length > 0 && <div className="error-note" role="alert" data-testid="blocking-errors">{s.blocking_errors.join(" ")}</div>}
@@ -199,17 +213,25 @@ function BatchView({ batch, onConfirmed, duplicateOf }) {
 
       <DiffPanel batch={batch} options={options} setOptions={setOptions} confirmed={confirmed} />
 
-      <Card title={confirmed ? "Step 3 · Import confirmed" : "Step 3 · Confirm import"} testId="confirm-card">
+      <Card title={confirmed ? t("ingStep3Confirmed") : t("ingStep3Pending")} testId="confirm-card">
         {confirmed ? <SuccessSummary batch={batch} /> : (
           <div className="confirm-bar">
-            <p className="small muted">Confirming adds {newRows} new record{newRows === 1 ? "" : "s"}{options.apply_updates ? ", applies the selected updates" : ""}{options.withdraw_missing ? ", marks missing records withdrawn" : ""} in one transaction. Rejected rows are never saved.{!s.can_confirm && " Resolve the blocking issues above and upload again to enable this step."}</p>
+            <p className="small muted">
+              {t("ingConfirmBody", {
+                n: newRows,
+                recUnit: t(newRows === 1 ? "ingRecSingle" : "ingRecPlural"),
+                updates: options.apply_updates ? t("ingConfirmUpdatesOpt") : "",
+                withdraw: options.withdraw_missing ? t("ingConfirmWithdrawOpt") : "",
+                blocked: !s.can_confirm ? t("ingConfirmBlockedOpt") : "",
+              })}
+            </p>
             <button className="btn btn-primary" disabled={!s.can_confirm || busy} onClick={confirm} data-testid="ingestion-confirm-btn">
-              {busy ? "Importing…" : "Confirm import"}
+              {busy ? t("ingImporting") : t("ingConfirmBtn")}
             </button>
           </div>
         )}
         <ErrorNote error={error} testId="confirm-error" />
-        {error?.code === "INVALID_STATE_TRANSITION" && <p className="notice warn small" data-testid="confirm-409-note">This batch can no longer be confirmed as previewed. If it was already confirmed it now shows as confirmed; otherwise upload the workbook again for a fresh preview.</p>}
+        {error?.code === "INVALID_STATE_TRANSITION" && <p className="notice warn small" data-testid="confirm-409-note">{t("ingConfirm409Note")}</p>}
       </Card>
 
       <IssuesTable issues={batch.issues || []} truncated={batch.issues_truncated} />
@@ -219,17 +241,22 @@ function BatchView({ batch, onConfirmed, duplicateOf }) {
 
 function History({ rows, error }) {
   const navigate = useNavigate();
+  const { t } = useLang();
   if (error) return <ErrorNote error={error} testId="history-error" />;
   if (!rows) return <Skeleton lines={3} />;
-  if (!rows.length) return <Empty title="No uploads yet" testId="history-empty">Your previews and imports will be listed here.</Empty>;
+  if (!rows.length) return <Empty title={t("ingHistoryEmptyTitle")} testId="history-empty">{t("ingHistoryEmptyBody")}</Empty>;
+  const batchStatus = (st) => {
+    const k = `pill${String(st || "").toUpperCase()}`;
+    return t(k) !== k ? t(k) : humanize(st);
+  };
   return (
-    <DataTable compact caption="Recent uploads" testId="ingestion-history">
-      <thead><tr><th>Uploaded</th><th>File</th><th>Status</th><th className="right">Accepted</th><th className="right">Rejected</th><th className="right">Warnings</th></tr></thead>
+    <DataTable compact caption={t("ingHistoryCaption")} testId="ingestion-history">
+      <thead><tr><th>{t("ingColUploaded")}</th><th>{t("ingColFile")}</th><th>{t("projColStatus")}</th><th className="right">{t("ingColAccepted")}</th><th className="right">{t("ingColRejected")}</th><th className="right">{t("ingColWarnings")}</th></tr></thead>
       <tbody>
         {rows.map((b) => (
           <tr key={b.id} className="clickable" tabIndex={0} onClick={() => navigate(`/ingestion/${b.id}`)} onKeyDown={(e) => { if (e.key === "Enter") navigate(`/ingestion/${b.id}`); }} data-testid={`history-row-${b.id}`}>
             <td>{formatDateTime(b.uploaded_at)}</td><td>{b.original_filename}</td>
-            <td><Tag tone={b.status === "CONFIRMED" ? "ok" : "info"}>{humanize(b.status)}</Tag></td>
+            <td><Tag tone={b.status === "CONFIRMED" ? "ok" : "info"}>{batchStatus(b.status)}</Tag></td>
             <td className="right num">{b.accepted_rows}</td><td className="right num">{b.rejected_rows}</td><td className="right num">{b.warning_count}</td>
           </tr>
         ))}
@@ -240,11 +267,12 @@ function History({ rows, error }) {
 
 export default function IngestionPage() {
   const can = useCan();
+  const { t } = useLang();
   if (!can("ingestion.upload")) {
     return (
       <div className="page" data-testid="ingestion-page">
-        <PageHeader kicker="Ingestion" title="Data ingestion" />
-        <NoAccess title="Your role can't import data" allowed="District Authority, District Auditor" testId="ingestion-forbidden">Workbook imports are limited to those roles. You can still open the register and risk queue.</NoAccess>
+        <PageHeader kicker={t("ingPageKicker")} title={t("ingestion")} />
+        <NoAccess title={t("ingForbiddenTitle")} allowed={t("ingForbiddenAllowed")} testId="ingestion-forbidden">{t("ingForbiddenBody")}</NoAccess>
       </div>
     );
   }
@@ -254,6 +282,7 @@ export default function IngestionPage() {
 function IngestionWorkspace() {
   const { batchId } = useParams();
   const api = useApi();
+  const { t } = useLang();
   const navigate = useNavigate();
   const [batch, setBatch] = useState(null);
   const [error, setError] = useState(null);
@@ -273,16 +302,21 @@ function IngestionWorkspace() {
     if (!opts?.silent || b.id !== batchId) navigate(`/ingestion/${b.id}`); };
   const duplicateOf = batch && history.rows?.find((h) => h.id !== batch.id && h.file_sha256 && h.file_sha256 === batch.file_sha256);
   const step = !batch ? 0 : batch.status === "CONFIRMED" ? 3 : 1;
+  const steps = useMemo(() => [
+    { label: t("ingStepUpload"), description: t("ingStepUploadDesc") },
+    { label: t("ingStepReview"), description: t("ingStepReviewDesc") },
+    { label: t("ingStepConfirm"), description: t("ingStepConfirmDesc") },
+  ], [t]);
 
   return (
     <div className="page" data-testid="ingestion-page">
-      <PageHeader kicker="Ingestion" title="Validate before anything is imported" />
-      <div className="ing-steps"><Stepper steps={STEPS} current={step} /></div>
+      <PageHeader kicker={t("ingPageKicker")} title={t("ingWorkspaceTitle")} />
+      <div className="ing-steps"><Stepper steps={steps} current={step} /></div>
       <UploadBox onUploaded={show} />
       <ErrorNote error={error} />
       {loading && !batch && <Skeleton lines={4} />}
       {batch && <BatchView key={batch.id + batch.status} batch={batch} onConfirmed={show} duplicateOf={duplicateOf} />}
-      <section className="section"><h2 className="section-title">Your recent uploads</h2><History rows={history.rows} error={history.error} /></section>
+      <section className="section"><h2 className="section-title">{t("ingRecentUploads")}</h2><History rows={history.rows} error={history.error} /></section>
     </div>
   );
 }
