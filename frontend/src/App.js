@@ -11,6 +11,10 @@ import IngestionPage from "./features/ingestion/IngestionPage";
 import AuditPage from "./features/audit/AuditPage";
 import AdminUsersPage from "./features/admin/AdminUsersPage";
 import RiskQueuePage from "./features/risk/RiskQueuePage";
+import DashboardPage from "./features/dashboard/DashboardPage";
+import InvestigationsPage from "./features/investigations/InvestigationsPage";
+import InvestigationDetailPage from "./features/investigations/InvestigationDetailPage";
+import EvidencePage from "./features/evidence/EvidencePage";
 
 function Workspace() {
   const { me, error, loading } = useMe();
@@ -27,6 +31,10 @@ function Workspace() {
         <Route path="ingestion" element={<IngestionPage />} />
         <Route path="ingestion/:batchId" element={<IngestionPage />} />
         <Route path="risk-queue" element={<RiskQueuePage />} />
+        <Route path="dashboard" element={<DashboardPage />} />
+        <Route path="investigations" element={<InvestigationsPage />} />
+        <Route path="investigations/:investigationId" element={<InvestigationDetailPage />} />
+        <Route path="evidence" element={<EvidencePage />} />
         <Route path="audit" element={<AuditPage />} />
         <Route path="admin/users" element={<AdminUsersPage />} />
         <Route path="*" element={<Navigate to={home} replace />} />

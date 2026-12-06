@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { UserButton } from "@clerk/react";
-import { FileSpreadsheet, FolderKanban, ListOrdered, ScrollText, ShieldAlert, Users } from "lucide-react";
+import { FileCheck2, FileSpreadsheet, FolderKanban, LayoutDashboard, ListOrdered, ScrollText, SearchCheck, ShieldAlert,
+  Users } from "lucide-react";
 import { ROLE_LABELS, useCan, useMe } from "./MeContext";
 
 export function SyntheticBanner() {
@@ -36,8 +37,11 @@ export default function Layout() {
             </div>
           </div>
           <nav className="nav">
+            {can("dashboard.view") && <NavItem to="/dashboard" icon={LayoutDashboard} label="Dashboard" testId="nav-dashboard" />}
             {can("project.view") && <NavItem to="/projects" icon={FolderKanban} label="Project register" testId="nav-projects" />}
             {(can("risk.view") || can("risk.run")) && <NavItem to="/risk-queue" icon={ListOrdered} label="Risk review queue" testId="nav-risk-queue" />}
+            {can("investigation.view") && <NavItem to="/investigations" icon={SearchCheck} label="Investigations" testId="nav-investigations" />}
+            {can("evidence.view") && <NavItem to="/evidence" icon={FileCheck2} label="Evidence" testId="nav-evidence" />}
             {can("ingestion.upload") && <NavItem to="/ingestion" icon={FileSpreadsheet} label="Data ingestion" testId="nav-ingestion" />}
             {can("audit.view") && <NavItem to="/audit" icon={ScrollText} label="Audit trail" testId="nav-audit" />}
             {can("users.manage") && <NavItem to="/admin/users" icon={Users} label="Users & access" testId="nav-admin-users" />}

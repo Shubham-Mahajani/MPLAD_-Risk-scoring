@@ -42,3 +42,8 @@ District Auditor, District Authority, Implementing Agency, MP Office, Platform A
 ## Backlog
 - P1: Investigation case workflow from queue items; evidence uploads (object storage)
 - P2: Detector config admin UI (new versions), assessment history comparison, CSV export of queue
+
+## Stage 0 — Foundation Freeze (2026-12-06)
+- Frozen: enums (NoteType, StorageBackend, ProgressVerificationStatus), config (FILE_STORAGE_BUCKET, LOCAL_STORAGE_DIR, LLM_API_KEY, LLM_MODEL), 19 new RBAC permissions, migration 0005_phase2_3_foundation (investigations, notes, status history, price_indices, evidence/benchmark/project columns, RLS), empty routers mounted (dashboard, investigations, evidence, ai, reports), frontend route/nav shells, contracts/openapi.yaml v0.3.0 (28 agreed routes with x-owner swarup|shubham).
+- Verified: alembic upgrade/downgrade round-trip + zero model drift on local mplads_test, 48/48 unit+integration tests, yarn build OK.
+- Next: Stage 1 — Swarup (dashboard, lifecycle, payments/progress, risk configs, benchmarks, price indices); Shubham (investigations, evidence, AI brief, reports, audit verify).

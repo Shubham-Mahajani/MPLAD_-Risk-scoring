@@ -1,7 +1,8 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, text
+from sqlalchemy import (Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text,
+                        UniqueConstraint, func, text)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -26,14 +27,40 @@ class ScoringConfig(Base):
 
 class BenchmarkReference(Base):
     __tablename__ = "benchmark_references"
-    __table_args__ = (UniqueConstraint("category", "unit_of_measure", "valid_from", name="uq_benchmark_scope"),)
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("bm"))
     category: Mapped[str] = mapped_column(String(200))
     unit_of_measure: Mapped[str] = mapped_column(String(40))
+    district_id: Mapped[str | None] = mapped_column(ForeignKey("jurisdictions.id"))
+    specification_key: Mapped[str | None] = mapped_column(String(200))
+    reference_code: Mapped[str | None] = mapped_column(String(100))
     unit_rate: Mapped[Decimal] = mapped_column(Numeric(16, 2))
     valid_from: Mapped[date] = mapped_column(Date)
     valid_to: Mapped[date | None] = mapped_column(Date)
+    source_label: Mapped[str] = mapped_column(String(300))
+    is_synthetic: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+Index("uq_benchmark_scope_v2", func.lower(BenchmarkReference.category), func.lower(BenchmarkReference.unit_of_measure),
+      func.coalesce(BenchmarkReference.district_id, ""), func.coalesce(BenchmarkReference.specification_key, ""),
+      BenchmarkReference.valid_from, unique=True)
+
+
+class PriceIndex(Base):
+    __tablename__ = "price_indices"
+    __table_args__ = (
+        UniqueConstraint("index_name", "category", "period_year", "period_quarter", name="uq_price_index_period"),
+        CheckConstraint("period_quarter BETWEEN 0 AND 4", name="ck_price_index_quarter"),
+        CheckConstraint("index_value > 0", name="ck_price_index_positive"),
+    )
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("pix"))
+    index_name: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    period_year: Mapped[int] = mapped_column(Integer)
+    period_quarter: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    index_value: Mapped[Decimal] = mapped_column(Numeric(14, 4))
     source_label: Mapped[str] = mapped_column(String(300))
     is_synthetic: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

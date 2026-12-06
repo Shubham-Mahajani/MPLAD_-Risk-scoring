@@ -24,6 +24,26 @@ PERMISSIONS: dict[str, set[Role]] = {
     "risk.run": {AUD, ADM},
     "risk.view": {AUD, DA},
     "reference.view": ALL_ROLES,
+    # Phase 2/3 foundation (Stage 0 freeze)
+    "project.feasibility_review": {DA},
+    "project.sanction": {DA},
+    "project.update_status": {DA},
+    "project.record_payment": {DA},
+    "project.update_progress": {IA},
+    "dashboard.view": {MP, DA, IA, AUD},
+    "risk.view_config": {AUD, DA, ADM},
+    "risk.manage_config": {ADM},
+    "investigation.view": {AUD, DA},
+    "investigation.create": {AUD},
+    "investigation.manage": {AUD},
+    "investigation.note": {AUD},
+    "investigation.outcome": {AUD},
+    "evidence.view": {DA, IA, AUD},
+    "evidence.upload": {DA, IA, AUD},
+    "evidence.verify": {DA, IA, AUD},
+    "ai.brief": {AUD},
+    "report.export": {AUD, DA},
+    "audit.verify": {AUD, DA, ADM},
 }
 
 DISTRICT_SCOPED_ROLES = {MP, DA, AUD}

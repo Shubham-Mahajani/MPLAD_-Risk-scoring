@@ -83,6 +83,24 @@ class Severity(StrEnum):
     INFO = "INFO"
 
 
+class NoteType(StrEnum):
+    REVIEW_NOTE = "REVIEW_NOTE"
+    INFORMATION_REQUEST = "INFORMATION_REQUEST"
+    INFORMATION_RESPONSE = "INFORMATION_RESPONSE"
+    ESCALATION_NOTE = "ESCALATION_NOTE"
+    SYSTEM_TRANSITION = "SYSTEM_TRANSITION"
+
+
+class StorageBackend(StrEnum):
+    LOCAL = "LOCAL"
+    S3 = "S3"
+
+
+class ProgressVerificationStatus(StrEnum):
+    VERIFIED = "VERIFIED"
+    UNVERIFIED = "UNVERIFIED"
+
+
 def db_enum(enum_cls, name: str):
     return SAEnum(enum_cls, name=name, native_enum=False, create_constraint=True, length=40,
                   values_callable=lambda e: [m.value for m in e])

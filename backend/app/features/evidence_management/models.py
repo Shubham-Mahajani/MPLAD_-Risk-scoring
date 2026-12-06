@@ -5,6 +5,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
 from app.shared.base import new_id, utcnow
+from app.shared.enums import StorageBackend, db_enum
 
 
 class EvidenceDocument(Base):
@@ -14,7 +15,7 @@ class EvidenceDocument(Base):
     id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("evd"))
     source_document_id: Mapped[str | None] = mapped_column(String(100), unique=True)
     project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), index=True)
-    investigation_id: Mapped[str | None] = mapped_column(String(40))
+    investigation_id: Mapped[str | None] = mapped_column(ForeignKey("investigations.id"), index=True)
     document_type: Mapped[str] = mapped_column(String(100))
     original_filename: Mapped[str] = mapped_column(String(500))
     storage_key: Mapped[str | None] = mapped_column(String(500))
@@ -31,3 +32,7 @@ class EvidenceDocument(Base):
     source_row_reference: Mapped[str | None] = mapped_column(String(100))
     record_status: Mapped[str] = mapped_column(String(20), default="ACTIVE", server_default="ACTIVE")
     is_synthetic: Mapped[bool] = mapped_column(Boolean, default=True)
+    storage_backend: Mapped[StorageBackend | None] = mapped_column(db_enum(StorageBackend, "storage_backend"))
+    last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_verify_status: Mapped[str | None] = mapped_column(String(20))
+    extracted_text: Mapped[str | None] = mapped_column(Text)

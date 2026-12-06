@@ -1,13 +1,15 @@
 openapi: 3.1.0
 info:
   title: MPLADS Risk Intelligence API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Contract source of truth (API_CONTRACTS.md). Base path /api/v1. snake_case payloads, opaque IDs,
     ISO 8601 UTC timestamps, decimal amounts serialised as strings. All protected routes require a
     Bearer session token; role and scope are resolved server-side from the application database.
     Routes marked `x-status: proposed` were added in Phase 1 beyond API_CONTRACTS.md and need contract-PR approval.
-    Phase 2/3 routes from API_CONTRACTS.md are listed with `x-status: planned` and are not implemented yet.
+    Phase 2/3 routes are frozen with `x-status: agreed` (Stage 0 foundation freeze) and carry `x-owner`
+    (swarup | shubham) naming the Stage 1 branch that implements them, plus `x-permission` (app/core/rbac.py).
+    Agreed routes may return 404 until the owner's branch merges; shapes must not change without a contract PR.
 servers:
   - url: /api/v1
 security:
@@ -203,7 +205,13 @@ paths:
       summary: Assessment detail with detector results, limitations and scoring config (Auditor, District Authority read-only)
       parameters: [{ name: assessment_id, in: path, required: true, schema: { type: string } }]
       responses:
-        "200": { $ref: "#/components/responses/Success" }
+        "200":
+          description: Assessment detail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/RiskAssessmentDetail" }, meta: { $ref: "#/components/schemas/Meta" } }
         "404": { $ref: "#/components/responses/Error" }
   /risk-queue:
     get:
@@ -214,18 +222,558 @@ paths:
         - { name: risk_band, in: query, schema: { $ref: "#/components/schemas/RiskBand" } }
         - { name: district_id, in: query, schema: { type: string } }
       responses:
-        "200": { $ref: "#/components/responses/List" }
+        "200":
+          description: Ranked queue
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/RiskQueueItem" } }
+                  meta: { $ref: "#/components/schemas/ListMeta" }
         "403": { $ref: "#/components/responses/Error" }
+  # ---------------------------------------------------------------------------------------------------------------
+  # Stage 1 — Swarup: dashboard, project lifecycle, payments/progress, risk configuration, benchmarks, price indices
+  # ---------------------------------------------------------------------------------------------------------------
+  /dashboard/summary:
+    get:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: dashboard.view
+      summary: Role-scoped counts and totals for the caller's permitted projects (no cross-scope leakage)
+      parameters: [{ name: district_id, in: query, schema: { type: string } }]
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/DashboardSummary" }, meta: { $ref: "#/components/schemas/Meta" } }
+        "403": { $ref: "#/components/responses/Error" }
+  /projects/{project_id}/feasibility:
+    post:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: project.feasibility_review
+      summary: |
+        Record a feasibility review (District Authority, in scope). RECOMMENDED -> UNDER_FEASIBILITY_REVIEW when
+        decision=FEASIBLE (awaiting sanction), or -> REJECTED when decision=NOT_FEASIBLE. Audited.
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/FeasibilityReviewIn" } } }
+      responses:
+        "200": { $ref: "#/components/responses/ProjectResult" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: Project not in RECOMMENDED (INVALID_STATE_TRANSITION) }
+        "422": { $ref: "#/components/responses/Error" }
+  /projects/{project_id}/sanction:
+    post:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: project.sanction
+      summary: |
+        Record the sanction decision (District Authority, in scope). UNDER_FEASIBILITY_REVIEW -> SANCTIONED
+        (sets sanctioned_amount, sanctioned_at, sanctioned_by_user_id, sanction_notes) or -> REJECTED. Audited.
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SanctionIn" } } }
+      responses:
+        "200": { $ref: "#/components/responses/ProjectResult" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: Project not in UNDER_FEASIBILITY_REVIEW (INVALID_STATE_TRANSITION) }
+        "422": { $ref: "#/components/responses/Error" }
+  /projects/{project_id}/status:
+    patch:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: project.update_status
+      summary: |
+        Execution-lifecycle transition (District Authority, in scope), validated server-side against
+        PROJECT_TRANSITIONS: AGENCY_ASSIGNED->IN_PROGRESS, IN_PROGRESS->COMPLETION_REPORTED,
+        COMPLETION_REPORTED->UNDER_VERIFICATION, UNDER_VERIFICATION->COMPLETED|IN_PROGRESS, any non-terminal->ON_HOLD|CANCELLED,
+        ON_HOLD->previous status. Sanction/feasibility use their own routes. Never altered by investigations. Audited.
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ProjectStatusUpdate" } } }
+      responses:
+        "200": { $ref: "#/components/responses/ProjectResult" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: Transition not allowed (INVALID_STATE_TRANSITION) }
+        "422": { $ref: "#/components/responses/Error" }
+  /projects/{project_id}/payments:
+    post:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: project.record_payment
+      summary: Record a payment against a sanctioned project (District Authority, in scope). Amount >= 0. Audited.
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PaymentCreate" } } }
+      responses:
+        "201":
+          description: Payment recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/Payment" }, meta: { $ref: "#/components/schemas/Meta" } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: Project not sanctioned yet (INVALID_STATE_TRANSITION) }
+        "422": { $ref: "#/components/responses/Error" }
+  /projects/{project_id}/progress-updates:
+    post:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: project.update_progress
+      summary: Submit a physical progress update for an actively assigned project (Implementing Agency, own works only). Audited.
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ProgressUpdateCreate" } } }
+      responses:
+        "201":
+          description: Progress recorded (verification_status UNVERIFIED until reviewed)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/ProgressUpdate" }, meta: { $ref: "#/components/schemas/Meta" } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /projects/{project_id}/risk-assessments:
+    get:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: risk.view
+      summary: Assessment history for one permitted project, newest first (includes is_latest flag)
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }, { $ref: "#/components/parameters/Page" }, { $ref: "#/components/parameters/PageSize" }]
+      responses:
+        "200":
+          description: Assessment history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/RiskAssessment" } }
+                  meta: { $ref: "#/components/schemas/ListMeta" }
+        "404": { $ref: "#/components/responses/Error" }
+  /risk-configs:
+    get:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: risk.view_config
+      summary: List scoring configuration versions (active first)
+      responses:
+        "200":
+          description: Scoring configs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/ScoringConfig" } }
+                  meta: { $ref: "#/components/schemas/ListMeta" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: risk.manage_config
+      summary: |
+        Create a new immutable scoring config version (Platform Admin). Weights must cover all four detectors and sum
+        to 1. When activate=true, the previous active version is deactivated in the same transaction. Audited.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ScoringConfigCreate" } } }
+      responses:
+        "201":
+          description: Config created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/ScoringConfig" }, meta: { $ref: "#/components/schemas/Meta" } }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { description: Version already exists }
+        "422": { $ref: "#/components/responses/Error" }
+  /benchmarks:
+    get:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: risk.view_config
+      summary: List benchmark unit rates (SOR / reference), filterable
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { name: category, in: query, schema: { type: string } }
+        - { name: district_id, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Benchmarks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Benchmark" } }
+                  meta: { $ref: "#/components/schemas/ListMeta" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: risk.manage_config
+      summary: Add a benchmark (optionally district/specification override). Unique on uq_benchmark_scope_v2. Audited.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/BenchmarkCreate" } } }
+      responses:
+        "201":
+          description: Benchmark created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/Benchmark" }, meta: { $ref: "#/components/schemas/Meta" } }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { description: Duplicate benchmark scope }
+        "422": { $ref: "#/components/responses/Error" }
+  /price-indices:
+    get:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: risk.view_config
+      summary: List price index values used for time adjustment (never invented; synthetic rows are labelled)
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { name: index_name, in: query, schema: { type: string } }
+        - { name: category, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Price indices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/PriceIndex" } }
+                  meta: { $ref: "#/components/schemas/ListMeta" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: risk.manage_config
+      summary: Add a price index value. Unique on (index_name, category, period_year, period_quarter). Audited.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PriceIndexCreate" } } }
+      responses:
+        "201":
+          description: Price index created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/PriceIndex" }, meta: { $ref: "#/components/schemas/Meta" } }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { description: Duplicate period }
+        "422": { $ref: "#/components/responses/Error" }
+  # ---------------------------------------------------------------------------------------------------------------
+  # Stage 1 — Shubham: investigations, evidence, AI brief, reports, audit-chain verification
+  # ---------------------------------------------------------------------------------------------------------------
   /investigations:
-    post: { x-status: planned, summary: Create investigation (Phase 2), responses: { "501": { description: Not implemented } } }
+    get:
+      x-status: agreed
+      x-owner: shubham
+      x-permission: investigation.view
+      summary: List investigations on permitted projects (Auditor; District Authority oversight read-only)
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { name: investigation_status, in: query, schema: { $ref: "#/components/schemas/InvestigationStatus" } }
+        - { name: project_id, in: query, schema: { type: string } }
+        - { name: assigned_reviewer_id, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Investigations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Investigation" } }
+                  meta: { $ref: "#/components/schemas/ListMeta" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      x-status: agreed
+      x-owner: shubham
+      x-permission: investigation.create
+      summary: |
+        Open an investigation on a permitted project (Auditor). Status OPEN (or ASSIGNED when assigned_reviewer_id given).
+        Writes a SYSTEM_TRANSITION note and status-history row. Never alters project_status. Audited.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/InvestigationCreate" } } }
+      responses:
+        "201":
+          description: Investigation opened
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/Investigation" }, meta: { $ref: "#/components/schemas/Meta" } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { description: Project or assessment not found / out of scope }
+        "422": { $ref: "#/components/responses/Error" }
   /investigations/{investigation_id}:
-    get: { x-status: planned, summary: Investigation detail (Phase 2), responses: { "501": { description: Not implemented } } }
+    get:
+      x-status: agreed
+      x-owner: shubham
+      x-permission: investigation.view
+      summary: Investigation detail with notes, status history, linked evidence and project summary. Out-of-scope returns 404.
+      parameters: [{ $ref: "#/components/parameters/InvestigationId" }]
+      responses:
+        "200":
+          description: Investigation detail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/InvestigationDetail" }, meta: { $ref: "#/components/schemas/Meta" } }
+        "404": { $ref: "#/components/responses/Error" }
+  /investigations/{investigation_id}/assign:
+    patch:
+      x-status: agreed
+      x-owner: shubham
+      x-permission: investigation.manage
+      summary: Assign/reassign the reviewer (must be an active DISTRICT_AUDITOR with scope over the project). OPEN -> ASSIGNED. Audited.
+      parameters: [{ $ref: "#/components/parameters/InvestigationId" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/InvestigationAssignIn" } } }
+      responses:
+        "200": { $ref: "#/components/responses/InvestigationResult" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: Investigation CLOSED (INVALID_STATE_TRANSITION) }
+        "422": { $ref: "#/components/responses/Error" }
+  /investigations/{investigation_id}/status:
+    patch:
+      x-status: agreed
+      x-owner: shubham
+      x-permission: investigation.manage
+      summary: |
+        Investigation-lifecycle transition validated server-side: OPEN->ASSIGNED, ASSIGNED->UNDER_REVIEW,
+        UNDER_REVIEW->AWAITING_INFORMATION|ESCALATED, AWAITING_INFORMATION->UNDER_REVIEW, ESCALATED->UNDER_REVIEW.
+        CLOSED is reachable only via /outcome. Writes status history + SYSTEM_TRANSITION note. Audited.
+      parameters: [{ $ref: "#/components/parameters/InvestigationId" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/InvestigationStatusUpdate" } } }
+      responses:
+        "200": { $ref: "#/components/responses/InvestigationResult" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: Transition not allowed (INVALID_STATE_TRANSITION) }
+        "422": { $ref: "#/components/responses/Error" }
   /investigations/{investigation_id}/notes:
-    post: { x-status: planned, summary: Add note (Phase 2), responses: { "501": { description: Not implemented } } }
+    post:
+      x-status: agreed
+      x-owner: shubham
+      x-permission: investigation.note
+      summary: Add an append-only note (SYSTEM_TRANSITION is server-only and rejected here). evidence_refs must reference permitted evidence. Audited.
+      parameters: [{ $ref: "#/components/parameters/InvestigationId" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/InvestigationNoteCreate" } } }
+      responses:
+        "201":
+          description: Note added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/InvestigationNote" }, meta: { $ref: "#/components/schemas/Meta" } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: Investigation CLOSED (INVALID_STATE_TRANSITION) }
+        "422": { $ref: "#/components/responses/Error" }
   /investigations/{investigation_id}/outcome:
-    post: { x-status: planned, summary: Record human outcome (Phase 2), responses: { "501": { description: Not implemented } } }
+    post:
+      x-status: agreed
+      x-owner: shubham
+      x-permission: investigation.outcome
+      summary: |
+        Record the human outcome (Auditor). Requires allowed enum and non-empty decision_rationale (DB check
+        ck_investigation_outcome_rationale). Sets CLOSED + closed_at. Must not change project sanction/status. Audited.
+      parameters: [{ $ref: "#/components/parameters/InvestigationId" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/InvestigationOutcomeIn" } } }
+      responses:
+        "200": { $ref: "#/components/responses/InvestigationResult" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: Already CLOSED (INVALID_STATE_TRANSITION) }
+        "422": { $ref: "#/components/responses/Error" }
+  /investigations/{investigation_id}/ai-brief:
+    post:
+      x-status: agreed
+      x-owner: shubham
+      x-permission: ai.brief
+      summary: |
+        Generate a labelled AI draft (summary, detector explanations, evidence IDs, gaps, neutral verification questions)
+        from supplied records only; stored in investigations.ai_brief_draft. Never changes scores, status or outcome.
+        Uploaded document text is treated as untrusted. 503 ANALYSIS_FAILED when the LLM is unavailable. Audited.
+      parameters: [{ $ref: "#/components/parameters/InvestigationId" }]
+      responses:
+        "201":
+          description: AI draft generated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/AiBrief" }, meta: { $ref: "#/components/schemas/Meta" } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { description: ANALYSIS_FAILED (LLM unavailable or not configured) }
   /evidence:
-    post: { x-status: planned, summary: Upload evidence (Phase 3), responses: { "501": { description: Not implemented } } }
+    get:
+      x-status: agreed
+      x-owner: shubham
+      x-permission: evidence.view
+      summary: List evidence on permitted projects/investigations (metadata only, never file bytes)
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { name: project_id, in: query, schema: { type: string } }
+        - { name: investigation_id, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Evidence list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Evidence" } }
+                  meta: { $ref: "#/components/schemas/ListMeta" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      x-status: agreed
+      x-owner: shubham
+      x-permission: evidence.upload
+      summary: |
+        Upload a supporting file (PDF/image/xlsx/csv; MAX_UPLOAD_MB). Validate -> SHA-256 original bytes -> store
+        (LOCAL_STORAGE_DIR or FILE_STORAGE_BUCKET) -> persist metadata. At least one of project_id / investigation_id. Audited.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: "#/components/schemas/EvidenceUpload" }
+      responses:
+        "201":
+          description: Evidence stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/Evidence" }, meta: { $ref: "#/components/schemas/Meta" } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { description: Project or investigation not found / out of scope }
+        "413": { description: FILE_TOO_LARGE }
+        "422": { description: UNSUPPORTED_FILE_TYPE or VALIDATION_ERROR }
+  /evidence/{evidence_id}/download:
+    get:
+      x-status: agreed
+      x-owner: shubham
+      x-permission: evidence.view
+      summary: Stream the original bytes (Content-Disposition attachment, X-Content-SHA256 header). Audited.
+      parameters: [{ $ref: "#/components/parameters/EvidenceId" }]
+      responses:
+        "200":
+          description: Original file
+          headers: { X-Content-SHA256: { schema: { type: string } } }
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /evidence/{evidence_id}/verify:
+    post:
+      x-status: agreed
+      x-owner: shubham
+      x-permission: evidence.verify
+      summary: Recompute SHA-256 of stored bytes and compare with the recorded fingerprint; updates last_verified_at/last_verify_status. Audited.
+      parameters: [{ $ref: "#/components/parameters/EvidenceId" }]
+      responses:
+        "200":
+          description: Verification result (byte equality only, not authenticity)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/EvidenceVerifyResult" }, meta: { $ref: "#/components/schemas/Meta" } }
+        "404": { $ref: "#/components/responses/Error" }
+  /reports/investigations/{investigation_id}:
+    get:
+      x-status: agreed
+      x-owner: shubham
+      x-permission: report.export
+      summary: Investigation report (INVESTIGATION_WORKFLOW.md structure). format=json (default) or format=pdf. Audited.
+      parameters:
+        - { $ref: "#/components/parameters/InvestigationId" }
+        - { name: format, in: query, schema: { type: string, enum: [json, pdf], default: json } }
+      responses:
+        "200":
+          description: Report
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/InvestigationReport" }, meta: { $ref: "#/components/schemas/Meta" } }
+            application/pdf: { schema: { type: string, format: binary } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /reports/risk-queue.csv:
+    get:
+      x-status: agreed
+      x-owner: shubham
+      x-permission: report.export
+      summary: |
+        CSV export of the caller's permitted risk queue (same filters/order as /risk-queue). Columns:
+        source_project_id,title,district_name,category,risk_band,overall_risk_score,coverage_score,status,
+        scoring_config_version,triggered_signals,assessed_at,is_synthetic. First line is a synthetic-data/human-review disclaimer comment. Audited.
+      parameters:
+        - { name: risk_band, in: query, schema: { $ref: "#/components/schemas/RiskBand" } }
+        - { name: district_id, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: CSV file
+          content: { text/csv: { schema: { type: string } } }
+        "403": { $ref: "#/components/responses/Error" }
+  /audit-events/verify:
+    get:
+      x-status: agreed
+      x-owner: shubham
+      x-permission: audit.verify
+      summary: Recompute the audit hash chain (event_hash_N = SHA256(canonical_event_N + event_hash_(N-1))) and report the first break, if any.
+      responses:
+        "200":
+          description: Chain verification result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/AuditChainVerifyResult" }, meta: { $ref: "#/components/schemas/Meta" } }
+        "403": { $ref: "#/components/responses/Error" }
 
 components:
   securitySchemes:
@@ -233,6 +781,9 @@ components:
   parameters:
     Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
     PageSize: { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+    ProjectId: { name: project_id, in: path, required: true, schema: { type: string } }
+    InvestigationId: { name: investigation_id, in: path, required: true, schema: { type: string } }
+    EvidenceId: { name: evidence_id, in: path, required: true, schema: { type: string } }
   responses:
     Success:
       description: Success envelope
@@ -248,6 +799,20 @@ components:
           schema:
             type: object
             properties: { data: { type: array, items: {} }, meta: { $ref: "#/components/schemas/ListMeta" } }
+    ProjectResult:
+      description: Updated project
+      content:
+        application/json:
+          schema:
+            type: object
+            properties: { data: { $ref: "#/components/schemas/ProjectSummary" }, meta: { $ref: "#/components/schemas/Meta" } }
+    InvestigationResult:
+      description: Updated investigation
+      content:
+        application/json:
+          schema:
+            type: object
+            properties: { data: { $ref: "#/components/schemas/Investigation" }, meta: { $ref: "#/components/schemas/Meta" } }
     Error:
       description: Error envelope
       content:
@@ -372,3 +937,412 @@ components:
         triggered_signals: { type: array, items: { $ref: "#/components/schemas/DetectorType" } }
         limitations: { type: array, items: { type: string } }
         detectors: { type: array, items: { $ref: "#/components/schemas/DetectorResult" } }
+    # ----- Stage 0 frozen schemas (Phase 2/3) -----
+    Decimal: { type: string, pattern: "^-?\\d+(\\.\\d+)?$", description: Decimal serialised as string }
+    NoteType: { type: string, enum: [REVIEW_NOTE, INFORMATION_REQUEST, INFORMATION_RESPONSE, ESCALATION_NOTE, SYSTEM_TRANSITION] }
+    StorageBackend: { type: string, enum: [LOCAL, S3] }
+    ProgressVerificationStatus: { type: string, enum: [VERIFIED, UNVERIFIED] }
+    EvidenceVerifyStatus: { type: string, enum: [MATCH, MISMATCH, MISSING] }
+    RiskAssessmentDetail:
+      allOf:
+        - { $ref: "#/components/schemas/RiskAssessment" }
+        - type: object
+          properties:
+            is_latest: { type: boolean }
+            assessed_at: { type: string, format: date-time }
+            assessed_by: { type: string }
+            scoring_config:
+              type: object
+              properties:
+                version: { type: string }
+                weights: { type: object, additionalProperties: { type: number } }
+                bands: { type: array, items: { type: object } }
+                min_coverage: { type: number }
+                notes: { type: [string, "null"] }
+    RiskQueueItem:
+      allOf:
+        - { $ref: "#/components/schemas/RiskAssessment" }
+        - type: object
+          properties:
+            weights: { type: object, additionalProperties: { type: number } }
+            project:
+              type: object
+              properties:
+                id: { type: string }
+                source_project_id: { type: string }
+                title: { type: string }
+                district_name: { type: string }
+                category: { type: [string, "null"] }
+                is_synthetic: { type: boolean }
+    ProjectSummary:
+      type: object
+      properties:
+        id: { type: string }
+        source_project_id: { type: string }
+        title: { type: string }
+        category: { type: [string, "null"] }
+        district_id: { type: string }
+        district_name: { type: string }
+        project_status: { $ref: "#/components/schemas/ProjectStatus" }
+        sanctioned_amount: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+        sanctioned_at: { type: [string, "null"], format: date-time }
+        sanctioned_by_user_id: { type: [string, "null"] }
+        feasibility_notes: { type: [string, "null"] }
+        sanction_notes: { type: [string, "null"] }
+        implementing_agency_id: { type: [string, "null"] }
+        version: { type: integer }
+        is_synthetic: { type: boolean }
+        updated_at: { type: string, format: date-time }
+    DashboardSummary:
+      type: object
+      required: [scope, projects_total, projects_by_status, risk_bands, investigations_by_status, financials]
+      properties:
+        scope:
+          type: object
+          properties:
+            role: { $ref: "#/components/schemas/Role" }
+            district_ids: { type: array, items: { type: string } }
+        projects_total: { type: integer }
+        projects_by_status: { type: object, additionalProperties: { type: integer }, description: Keyed by ProjectStatus }
+        risk_bands: { type: object, additionalProperties: { type: integer }, description: Keyed by RiskBand (latest assessments; empty for roles without risk.view) }
+        investigations_by_status: { type: object, additionalProperties: { type: integer }, description: Keyed by InvestigationStatus (empty for roles without investigation.view) }
+        financials:
+          type: object
+          description: Omitted values are null for roles without project.view_payments
+          properties:
+            total_sanctioned: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+            total_paid: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
+        average_reported_progress: { type: [number, "null"], minimum: 0, maximum: 100 }
+        recent_activity: { type: array, items: { type: object, properties: { action: { type: string }, entity_type: { type: string }, entity_id: { type: string }, occurred_at: { type: string, format: date-time } } } }
+        is_synthetic_data: { type: boolean }
+    FeasibilityReviewIn:
+      type: object
+      required: [decision, feasibility_notes]
+      properties:
+        decision: { type: string, enum: [FEASIBLE, NOT_FEASIBLE] }
+        feasibility_notes: { type: string, minLength: 3 }
+        expected_version: { type: integer, description: Optimistic-lock check against project.version (409 on mismatch) }
+    SanctionIn:
+      type: object
+      required: [decision, sanction_notes]
+      properties:
+        decision: { type: string, enum: [SANCTION, REJECT] }
+        sanctioned_amount: { allOf: [{ $ref: "#/components/schemas/Decimal" }], description: Required when decision=SANCTION; >= 0 }
+        sanctioned_at: { type: string, format: date-time, description: Defaults to now }
+        sanction_notes: { type: string, minLength: 3 }
+        expected_version: { type: integer }
+    ProjectStatusUpdate:
+      type: object
+      required: [to_status, reason]
+      properties:
+        to_status: { $ref: "#/components/schemas/ProjectStatus" }
+        reason: { type: string, minLength: 3 }
+        expected_version: { type: integer }
+    PaymentCreate:
+      type: object
+      required: [amount, payment_date]
+      properties:
+        amount: { $ref: "#/components/schemas/Decimal" }
+        payment_date: { type: string, format: date }
+        contractor_id: { type: [string, "null"] }
+        invoice_reference: { type: string }
+        payment_stage: { type: string }
+        description: { type: string }
+    Payment:
+      type: object
+      properties:
+        id: { type: string }
+        source_payment_id: { type: string }
+        project_id: { type: string }
+        contractor_id: { type: [string, "null"] }
+        invoice_reference: { type: [string, "null"] }
+        amount: { $ref: "#/components/schemas/Decimal" }
+        payment_date: { type: string, format: date }
+        payment_stage: { type: [string, "null"] }
+        description: { type: [string, "null"] }
+        record_status: { type: string }
+        is_synthetic: { type: boolean }
+        created_at: { type: string, format: date-time }
+    ProgressUpdateCreate:
+      type: object
+      required: [reported_physical_progress, progress_date]
+      properties:
+        reported_physical_progress: { type: number, minimum: 0, maximum: 100 }
+        progress_date: { type: string, format: date }
+        milestone: { type: string }
+        evidence_id: { type: [string, "null"], description: Must be evidence on the same project }
+    ProgressUpdate:
+      type: object
+      properties:
+        id: { type: string }
+        source_progress_id: { type: string }
+        project_id: { type: string }
+        reported_physical_progress: { type: number }
+        progress_date: { type: string, format: date }
+        milestone: { type: [string, "null"] }
+        reported_by_user_id: { type: [string, "null"] }
+        verification_status: { $ref: "#/components/schemas/ProgressVerificationStatus" }
+        evidence_id: { type: [string, "null"] }
+        is_synthetic: { type: boolean }
+        created_at: { type: string, format: date-time }
+    ScoringConfig:
+      type: object
+      properties:
+        id: { type: string }
+        version: { type: string }
+        weights: { type: object, additionalProperties: { type: number }, description: Keyed by DetectorType }
+        parameters: { type: object }
+        bands: { type: array, items: { type: object, properties: { band: { $ref: "#/components/schemas/RiskBand" }, min: { type: number }, max: { type: number } } } }
+        min_coverage: { type: number, minimum: 0, maximum: 1 }
+        is_active: { type: boolean }
+        notes: { type: [string, "null"] }
+        created_by: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+    ScoringConfigCreate:
+      type: object
+      required: [version, weights, parameters, bands, min_coverage]
+      properties:
+        version: { type: string, minLength: 1, maxLength: 40 }
+        weights: { type: object, additionalProperties: { type: number, minimum: 0, maximum: 1 } }
+        parameters: { type: object }
+        bands: { type: array, minItems: 1, items: { type: object } }
+        min_coverage: { type: number, minimum: 0, maximum: 1 }
+        notes: { type: string }
+        activate: { type: boolean, default: false }
+    Benchmark:
+      type: object
+      properties:
+        id: { type: string }
+        category: { type: string }
+        unit_of_measure: { type: string }
+        unit_rate: { $ref: "#/components/schemas/Decimal" }
+        district_id: { type: [string, "null"] }
+        specification_key: { type: [string, "null"] }
+        reference_code: { type: [string, "null"], description: e.g. SOR item code }
+        valid_from: { type: string, format: date }
+        valid_to: { type: [string, "null"], format: date }
+        source_label: { type: string }
+        is_synthetic: { type: boolean }
+        created_at: { type: string, format: date-time }
+    BenchmarkCreate:
+      type: object
+      required: [category, unit_of_measure, unit_rate, valid_from, source_label]
+      properties:
+        category: { type: string, minLength: 1 }
+        unit_of_measure: { type: string, minLength: 1 }
+        unit_rate: { $ref: "#/components/schemas/Decimal" }
+        district_id: { type: [string, "null"] }
+        specification_key: { type: [string, "null"] }
+        reference_code: { type: [string, "null"] }
+        valid_from: { type: string, format: date }
+        valid_to: { type: [string, "null"], format: date }
+        source_label: { type: string, minLength: 3 }
+        is_synthetic: { type: boolean, default: true }
+    PriceIndex:
+      type: object
+      properties:
+        id: { type: string }
+        index_name: { type: string }
+        category: { type: string, description: Empty string means all categories }
+        period_year: { type: integer }
+        period_quarter: { type: integer, minimum: 0, maximum: 4, description: 0 = annual }
+        index_value: { $ref: "#/components/schemas/Decimal" }
+        source_label: { type: string }
+        is_synthetic: { type: boolean }
+        created_at: { type: string, format: date-time }
+    PriceIndexCreate:
+      type: object
+      required: [index_name, period_year, index_value, source_label]
+      properties:
+        index_name: { type: string, minLength: 1 }
+        category: { type: string, default: "" }
+        period_year: { type: integer, minimum: 1900, maximum: 2100 }
+        period_quarter: { type: integer, minimum: 0, maximum: 4, default: 0 }
+        index_value: { allOf: [{ $ref: "#/components/schemas/Decimal" }], description: Must be > 0 }
+        source_label: { type: string, minLength: 3 }
+        is_synthetic: { type: boolean, default: true }
+    UserRef:
+      type: object
+      properties:
+        id: { type: string }
+        display_name: { type: [string, "null"] }
+        email: { type: string }
+    Investigation:
+      type: object
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        risk_assessment_id: { type: [string, "null"] }
+        opened_by_user_id: { type: string }
+        assigned_reviewer_id: { type: [string, "null"] }
+        title: { type: string }
+        reason_for_review: { type: string }
+        investigation_status: { $ref: "#/components/schemas/InvestigationStatus" }
+        outcome: { oneOf: [{ $ref: "#/components/schemas/InvestigationOutcome" }, { type: "null" }] }
+        decision_rationale: { type: [string, "null"] }
+        follow_up_actions: { type: [string, "null"] }
+        is_synthetic: { type: boolean }
+        opened_at: { type: string, format: date-time }
+        closed_at: { type: [string, "null"], format: date-time }
+        updated_at: { type: string, format: date-time }
+        project: { $ref: "#/components/schemas/ProjectSummary" }
+        assigned_reviewer: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+    InvestigationDetail:
+      allOf:
+        - { $ref: "#/components/schemas/Investigation" }
+        - type: object
+          properties:
+            ai_brief_draft: { oneOf: [{ $ref: "#/components/schemas/AiBrief" }, { type: "null" }] }
+            notes: { type: array, items: { $ref: "#/components/schemas/InvestigationNote" } }
+            status_history: { type: array, items: { $ref: "#/components/schemas/InvestigationStatusHistory" } }
+            evidence: { type: array, items: { $ref: "#/components/schemas/Evidence" } }
+            risk_assessment: { oneOf: [{ $ref: "#/components/schemas/RiskAssessment" }, { type: "null" }] }
+            allowed_transitions: { type: array, items: { $ref: "#/components/schemas/InvestigationStatus" } }
+    InvestigationCreate:
+      type: object
+      required: [project_id, title, reason_for_review]
+      properties:
+        project_id: { type: string }
+        risk_assessment_id: { type: [string, "null"], description: Must belong to project_id }
+        title: { type: string, minLength: 3, maxLength: 300 }
+        reason_for_review: { type: string, minLength: 3 }
+        assigned_reviewer_id: { type: [string, "null"] }
+    InvestigationAssignIn:
+      type: object
+      required: [assigned_reviewer_id]
+      properties:
+        assigned_reviewer_id: { type: string }
+        reason: { type: string }
+    InvestigationStatusUpdate:
+      type: object
+      required: [to_status, reason]
+      properties:
+        to_status: { $ref: "#/components/schemas/InvestigationStatus" }
+        reason: { type: string, minLength: 3 }
+    InvestigationNoteCreate:
+      type: object
+      required: [note_type, note_text]
+      properties:
+        note_type: { type: string, enum: [REVIEW_NOTE, INFORMATION_REQUEST, INFORMATION_RESPONSE, ESCALATION_NOTE] }
+        note_text: { type: string, minLength: 1, maxLength: 10000 }
+        evidence_refs: { type: array, items: { type: string }, default: [] }
+    InvestigationNote:
+      type: object
+      properties:
+        id: { type: string }
+        investigation_id: { type: string }
+        author_user_id: { type: string }
+        author: { $ref: "#/components/schemas/UserRef" }
+        note_type: { $ref: "#/components/schemas/NoteType" }
+        note_text: { type: string }
+        evidence_refs: { type: array, items: { type: string } }
+        created_at: { type: string, format: date-time }
+    InvestigationStatusHistory:
+      type: object
+      properties:
+        id: { type: string }
+        investigation_id: { type: string }
+        from_status: { oneOf: [{ $ref: "#/components/schemas/InvestigationStatus" }, { type: "null" }] }
+        to_status: { $ref: "#/components/schemas/InvestigationStatus" }
+        changed_by_user_id: { type: string }
+        reason: { type: [string, "null"] }
+        changed_at: { type: string, format: date-time }
+    InvestigationOutcomeIn:
+      type: object
+      required: [outcome, decision_rationale]
+      properties:
+        outcome: { $ref: "#/components/schemas/InvestigationOutcome" }
+        decision_rationale: { type: string, minLength: 10 }
+        follow_up_actions: { type: string }
+    AiBrief:
+      type: object
+      required: [label, generated_at, model, summary]
+      properties:
+        label: { type: string, const: "AI DRAFT — not a finding; requires human verification" }
+        generated_at: { type: string, format: date-time }
+        generated_by_user_id: { type: string }
+        model: { type: string }
+        input_hash: { type: string, description: SHA-256 of the canonical records supplied to the model }
+        summary: { type: string }
+        detector_explanations: { type: array, items: { type: object, properties: { detector_type: { $ref: "#/components/schemas/DetectorType" }, explanation: { type: string } } } }
+        evidence_ids: { type: array, items: { type: string }, description: Only IDs present in the supplied records }
+        gaps: { type: array, items: { type: string } }
+        verification_questions: { type: array, items: { type: string } }
+    Evidence:
+      type: object
+      properties:
+        id: { type: string }
+        project_id: { type: [string, "null"] }
+        investigation_id: { type: [string, "null"] }
+        document_type: { type: string }
+        original_filename: { type: string }
+        mime_type: { type: [string, "null"] }
+        file_size: { type: [integer, "null"] }
+        sha256: { type: [string, "null"] }
+        hash_algorithm: { type: string, const: SHA-256 }
+        storage_backend: { oneOf: [{ $ref: "#/components/schemas/StorageBackend" }, { type: "null" }] }
+        has_file: { type: boolean, description: false for reference-only rows from ingestion }
+        uploaded_by: { type: [string, "null"] }
+        uploaded_at: { type: string, format: date-time }
+        version: { type: integer }
+        source_description: { type: [string, "null"] }
+        document_date: { type: [string, "null"], format: date }
+        is_reference_only: { type: boolean }
+        last_verified_at: { type: [string, "null"], format: date-time }
+        last_verify_status: { oneOf: [{ $ref: "#/components/schemas/EvidenceVerifyStatus" }, { type: "null" }] }
+        is_synthetic: { type: boolean }
+    EvidenceUpload:
+      type: object
+      required: [file, document_type]
+      properties:
+        file: { type: string, format: binary }
+        document_type: { type: string, minLength: 2 }
+        project_id: { type: string }
+        investigation_id: { type: string }
+        source_description: { type: string }
+        document_date: { type: string, format: date }
+    EvidenceVerifyResult:
+      type: object
+      properties:
+        evidence_id: { type: string }
+        status: { $ref: "#/components/schemas/EvidenceVerifyStatus" }
+        recorded_sha256: { type: [string, "null"] }
+        computed_sha256: { type: [string, "null"] }
+        verified_at: { type: string, format: date-time }
+        note: { type: string, description: Byte equality only; does not prove the document is truthful or authentic }
+    InvestigationReport:
+      type: object
+      properties:
+        case_reference: { type: string }
+        generated_at: { type: string, format: date-time }
+        project: { $ref: "#/components/schemas/ProjectSummary" }
+        reason_for_review: { type: string }
+        detector_calculations: { type: array, items: { $ref: "#/components/schemas/DetectorResult" } }
+        risk_assessment: { oneOf: [{ $ref: "#/components/schemas/RiskAssessment" }, { type: "null" }] }
+        evidence_examined: { type: array, items: { $ref: "#/components/schemas/Evidence" } }
+        missing_information: { type: array, items: { type: string } }
+        reviewer_observations: { type: array, items: { $ref: "#/components/schemas/InvestigationNote" } }
+        ai_draft: { oneOf: [{ $ref: "#/components/schemas/AiBrief" }, { type: "null" }] }
+        human_conclusion:
+          type: object
+          properties:
+            outcome: { oneOf: [{ $ref: "#/components/schemas/InvestigationOutcome" }, { type: "null" }] }
+            decision_rationale: { type: [string, "null"] }
+            follow_up_actions: { type: [string, "null"] }
+        reviewer: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        timestamps:
+          type: object
+          properties:
+            opened_at: { type: string, format: date-time }
+            closed_at: { type: [string, "null"], format: date-time }
+        status_history: { type: array, items: { $ref: "#/components/schemas/InvestigationStatusHistory" } }
+        disclaimer: { type: string }
+    AuditChainVerifyResult:
+      type: object
+      properties:
+        valid: { type: boolean }
+        checked_events: { type: integer }
+        first_broken_event_id: { type: [string, "null"] }
+        first_broken_at: { type: [string, "null"], format: date-time }
+        verified_at: { type: string, format: date-time }
+        note: { type: string, description: A valid chain detects in-chain edits; it does not stop a full rewrite by a privileged administrator }
