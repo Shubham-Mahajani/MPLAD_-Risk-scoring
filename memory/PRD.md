@@ -59,3 +59,11 @@ District Auditor, District Authority, Implementing Agency, MP Office, Platform A
 - P1: before go-live set CORS_ORIGINS to live domain; S3 storage for evidence (local disk not persistent).
 - P2: AI brief holds DB txn during LLM call; project pickers capped at 100; styled date/file inputs.
 - Deferred features: evidence versioning, progress verification, real data connectors.
+
+## 2026-12-07 — Emergent Preview/Publish setup
+- backend/.env written (Supabase Postgres POSTGRES_*, CORS, ADMIN_EMAIL, seeds, EMERGENT_LLM_KEY, DEV_TEST_USER_PASSWORD); gitignored.
+- Emergent-managed Clerk provisioned via clerk_init (Google sign-in only, app name "MPLADS Risk Intelligence"); live keys injected on deploy.
+- frontend/.env: REACT_APP_BACKEND_URL = preview URL; REACT_APP_UI_PREVIEW unset.
+- startup.py: pg advisory lock around migrations + seeding (safe with multiple replicas).
+- Verified: /api/clerk/config enabled, /api/v1/openapi.json 200, auth/me + projects 200 with Clerk token, 401 without; CRA build clean.
+- Backlog: set FILE_STORAGE_BUCKET for persistent evidence uploads in production.
