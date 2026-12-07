@@ -25,7 +25,7 @@ def test_create_open_and_history(client, world):
     assert [h["to_status"] for h in d["status_history"]] == ["OPEN"]
     assert d["status_history"][0]["from_status"] is None
     assert d["notes"][0]["note_type"] == "SYSTEM_TRANSITION"
-    assert d["allowed_transitions"] == ["ASSIGNED", "CLOSED"]
+    assert d["allowed_transitions"] == ["ASSIGNED"]  # CLOSED is reached via the outcome endpoint, not listed
     for key in ("project", "assigned_reviewer", "risk_assessment", "evidence", "ai_brief_draft"):
         assert key in d
     with SessionLocal() as db:

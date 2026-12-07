@@ -77,4 +77,4 @@ def test_db_helpers_and_post_checks(db):
 def test_alembic_head():
     from pathlib import Path
     head = rp.alembic_head(Path(__file__).resolve().parents[2])
-    assert head.startswith("0007")
+    assert head.startswith("0008")

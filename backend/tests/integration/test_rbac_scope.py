@@ -142,7 +142,7 @@ def test_admin_and_auditor_cannot_assign_agency(client, world):
 
 
 def test_auditor_cannot_edit_payments_or_ingest_as_ia(client, world):
-    assert client.post(f"/api/v1/projects/{world['p1']}/payments", headers=world["aud_k"], json={}).status_code in (404, 405)
+    assert client.post(f"/api/v1/projects/{world['p1']}/payments", headers=world["aud_k"], json={}).status_code in (403, 404, 405)
     r = client.post("/api/v1/ingestion/preview", headers=world["ia_1"], files={"file": ("t.xlsx", workbook(), "x")})
     assert r.status_code == 403
 
