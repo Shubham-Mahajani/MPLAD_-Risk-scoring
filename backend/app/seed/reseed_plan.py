@@ -89,8 +89,12 @@ def orphan_checks(db, metadata) -> list[str]:
         for fk in t.foreign_keys:
             p = fk.column.table
             child = t.c[fk.parent.name]
-            q = (select(func.count()).select_from(t.outerjoin(p, child == fk.column))
-                 .where(child.is_not(None), fk.column.is_(None)))
+            target = fk.column
+            if p is t:  # self-referential FK (e.g. evidence_documents.supersedes_id): join an alias
+                p = t.alias("fk_target")
+                target = p.c[fk.column.name]
+            q = (select(func.count()).select_from(t.outerjoin(p, child == target))
+                 .where(child.is_not(None), target.is_(None)))
             n = db.execute(q).scalar()
             if n:
                 fails.append(f"{name}.{fk.parent.name}: {n} orphan(s) -> {p.name}")

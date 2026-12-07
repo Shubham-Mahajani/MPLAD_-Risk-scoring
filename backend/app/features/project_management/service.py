@@ -226,13 +226,18 @@ def project_detail(db: Session, user: User, project_id: str) -> dict:
                           .order_by(ProgressUpdate.progress_date)).all()
         data["progress_updates"] = [row_dict(x, ["id", "source_progress_id", "reported_physical_progress",
                                                  "progress_date", "milestone", "verification_status",
+                                                 "verified_physical_progress", "verified_by_user_id", "verified_at",
+                                                 "verification_note", "reported_by_user_id", "evidence_id",
                                                  "ingestion_batch_id", "source_row_reference", "record_status",
                                                  "version"]) for x in prog]
     if can(user.role, "project.view_documents"):
         docs = db.scalars(project_documents_stmt(user, p.id)).all()
-        data["documents"] = [row_dict(d, ["id", "source_document_id", "document_type", "original_filename",
-                                          "document_date", "source_description", "is_reference_only", "sha256",
-                                          "version", "record_status"]) for d in docs]
+        from app.features.evidence_management.service import version_counts
+        vcounts = version_counts(db, (d.document_group_id for d in docs))
+        data["documents"] = [{**row_dict(d, ["id", "source_document_id", "document_type", "original_filename",
+                                             "document_date", "source_description", "is_reference_only", "sha256",
+                                             "version", "record_status", "document_group_id", "is_current"]),
+                              "version_count": vcounts.get(d.document_group_id, d.version)} for d in docs]
     if can(user.role, "risk.view"):
         from app.features.risk_analysis.service import latest_for_project
         data["latest_assessment"] = latest_for_project(db, p.id)
@@ -257,7 +262,8 @@ def project_documents_stmt(user: User, project_id: str):
     """Documents shown in project detail; same visibility rule as evidence_management (ACTIVE only, and
     investigation-linked evidence only for roles holding investigation.view)."""
     stmt = (select(EvidenceDocument).options(defer(EvidenceDocument.extracted_text))
-            .where(EvidenceDocument.project_id == project_id, EvidenceDocument.record_status == "ACTIVE"))
+            .where(EvidenceDocument.project_id == project_id, EvidenceDocument.record_status == "ACTIVE",
+                   EvidenceDocument.is_current.is_(True)))
     if not can(user.role, "investigation.view"):
         stmt = stmt.where(EvidenceDocument.investigation_id.is_(None))
     return stmt
@@ -443,8 +449,9 @@ def submit_progress(db: Session, user: User, project_id: str, body) -> dict:
                        f"Progress cannot be reported for a project in status {project.project_status.value}.")
     if body.evidence_id:
         ev = db.get(EvidenceDocument, body.evidence_id)
-        if ev is None or ev.project_id != project.id:
-            raise ApiError(422, "VALIDATION_ERROR", "Evidence must be a document on the same project.",
+        if (ev is None or ev.project_id != project.id or ev.investigation_id is not None
+                or ev.record_status != "ACTIVE" or not ev.is_current):
+            raise ApiError(422, "VALIDATION_ERROR", "Evidence must be a current document on the same project.",
                            [{"field": "evidence_id"}])
     pid = new_id("prog")
     upd = ProgressUpdate(id=pid, source_progress_id=f"APP-{pid}", project_id=project.id,

@@ -9,9 +9,11 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from sqlalchemy import Date, DateTime, Enum, LargeBinary, MetaData, Numeric, delete, insert, select, update
+from sqlalchemy import (JSON, Date, DateTime, Enum, LargeBinary, MetaData, Numeric, bindparam, delete, insert, select,
+                        update)
 
 MANIFEST = "manifest.json"
+JSON_NULL_MARKER = {"__json_null__": True}  # stands for a JSON literal null (a SQL NULL is plain null)
 
 
 class BackupError(Exception):
@@ -43,6 +45,8 @@ def _de(col, v):
     if v is None:
         return None
     t = col.type
+    if isinstance(t, JSON) and v == JSON_NULL_MARKER:
+        return JSON.NULL
     if isinstance(t, DateTime):
         return datetime.fromisoformat(v)
     if isinstance(t, Date):
@@ -54,6 +58,46 @@ def _de(col, v):
     if isinstance(t, Enum) and getattr(t, "enum_class", None):
         return t.enum_class(v)
     return v
+
+
+# Columns added by migration 0008. A backup taken before it lacks these keys; restore fills them with the same values
+# the migration backfill would have produced. Each callable gets the (raw JSON) row.
+LEGACY_DEFAULTS = {
+    ("evidence_documents", "document_group_id"): lambda r: r["id"],
+    ("evidence_documents", "is_current"): lambda r: True,
+    ("evidence_documents", "supersedes_id"): lambda r: None,
+    ("evidence_documents", "change_note"): lambda r: None,
+    ("progress_updates", "verified_physical_progress"): lambda r: None,
+    ("progress_updates", "verified_by_user_id"): lambda r: None,
+    ("progress_updates", "verified_at"): lambda r: None,
+    ("progress_updates", "verification_note"): lambda r: None,
+}
+
+
+def _order_evidence(rows):
+    """Parents before children for the supersedes_id self-FK: group, then version."""
+    return sorted(rows, key=lambda r: (str(r.get("document_group_id") or r.get("id")), r.get("version") or 0,
+                                       str(r.get("id"))))
+
+
+def _restore_row(t, name, r) -> dict:
+    out = {}
+    for c in t.columns:
+        if c.name in r:
+            v = r[c.name]
+        elif (name, c.name) in LEGACY_DEFAULTS:
+            v = LEGACY_DEFAULTS[(name, c.name)](r)
+        else:
+            raise BackupError(f"{name}.json: row {r.get('id')!r} is missing column {c.name!r}")
+        out[c.name] = _de(c, v)
+    if name == "evidence_documents":  # explicit: the Core insert bypasses the ORM before_insert hook
+        if out.get("document_group_id") is None:
+            out["document_group_id"] = out["id"]
+        if out.get("is_current") is None:
+            out["is_current"] = True
+    elif name == "progress_updates" and not out.get("verification_status"):
+        out["verification_status"] = "UNVERIFIED"
+    return out
 
 
 def _write(path: Path, payload) -> dict:
@@ -70,8 +114,17 @@ def dump_tables(conn, metadata: MetaData, table_names, backup_dir, patch_columns
     files, storage_keys = {}, []
     for name in table_names:
         t = metadata.tables[name]
-        rows = [{c.name: _ser(r._mapping[c.name]) for c in t.columns}
-                for r in conn.execute(select(t).order_by(*t.primary_key.columns))]
+        json_cols = [c for c in t.columns if isinstance(c.type, JSON)]
+        sel = select(t, *[c.is_(None).label(f"__sqlnull_{c.name}") for c in json_cols])
+        rows = []
+        for r in conn.execute(sel.order_by(*t.primary_key.columns)):
+            row = {c.name: _ser(r._mapping[c.name]) for c in t.columns}
+            for c in json_cols:  # JSON literal null != SQL NULL: keep them apart
+                if row[c.name] is None and not r._mapping[f"__sqlnull_{c.name}"]:
+                    row[c.name] = dict(JSON_NULL_MARKER)
+            rows.append(row)
+        if name == "evidence_documents":
+            rows = _order_evidence(rows)
         files[f"{name}.json"] = {"table": name, **_write(d / f"{name}.json", rows)}
         if name == "evidence_documents" and "storage_key" in t.columns:
             storage_keys = sorted({r["storage_key"] for r in rows if r.get("storage_key")})
@@ -105,6 +158,18 @@ def verify_backup(backup_dir) -> dict:
     return manifest
 
 
+def _insert_stmt(t, batch):
+    """Core insert for `batch`. JSON/JSONB columns are bound with none_as_null so a backed-up SQL NULL is restored as
+    SQL NULL (the default would store the JSON literal 'null', which is a different value)."""
+    json_cols = [c for c in t.columns if isinstance(c.type, JSON)]
+    if not json_cols:
+        return insert(t), batch
+    names = {c.name: f"_p_{c.name}" for c in json_cols}
+    stmt = insert(t).values({n: bindparam(b, type_=type(c.type)(none_as_null=True))
+                             for c in json_cols for n, b in [(c.name, names[c.name])]})
+    return stmt, [{(names.get(k, k)): v for k, v in row.items()} for row in batch]
+
+
 def restore(conn, metadata: MetaData, backup_dir, insert_order) -> dict:
     manifest = verify_backup(backup_dir)
     d = Path(backup_dir)
@@ -113,14 +178,24 @@ def restore(conn, metadata: MetaData, backup_dir, insert_order) -> dict:
     if set(order) != backed:
         raise BackupError(f"insert_order misses backed-up tables: {sorted(backed - set(order))}")
     counts = {}
+    for fname, info in manifest["files"].items():  # kept tables that reference deleted rows: clear before deleting
+        if fname.endswith(".patch.json"):
+            pt = metadata.tables[info["table"]]
+            conn.execute(update(pt).values({c: None for c in info["patch_columns"]}))
     for name in reversed(order):
-        conn.execute(delete(metadata.tables[name]))
+        t = metadata.tables[name]
+        if "supersedes_id" in t.columns:  # newest versions first so the self-FK parents outlive their children
+            conn.execute(delete(t).where(t.c.supersedes_id.is_not(None)))
+        conn.execute(delete(t))
     for name in order:
         t = metadata.tables[name]
         rows = json.loads((d / f"{name}.json").read_text(encoding="utf-8"))
-        batch = [{c.name: _de(c, r[c.name]) for c in t.columns} for r in rows]
+        if name == "evidence_documents":
+            rows = [{**r, "document_group_id": r.get("document_group_id") or r["id"]} for r in rows]
+            rows = _order_evidence(rows)
+        batch = [_restore_row(t, name, r) for r in rows]
         if batch:
-            conn.execute(insert(t), batch)
+            conn.execute(*_insert_stmt(t, batch))
         counts[name] = len(batch)
     for fname, info in manifest["files"].items():
         if not fname.endswith(".patch.json"):

@@ -99,6 +99,7 @@ class StorageBackend(StrEnum):
 class ProgressVerificationStatus(StrEnum):
     VERIFIED = "VERIFIED"
     UNVERIFIED = "UNVERIFIED"
+    REJECTED = "REJECTED"
 
 
 def db_enum(enum_cls, name: str):

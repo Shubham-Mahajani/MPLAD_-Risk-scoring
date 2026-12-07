@@ -326,8 +326,24 @@ def _validate_payments(result, sheet, ctx, file_projects, all_projects, file_con
         _finish(result, "payments", rc, record)
 
 
+VERIFICATION_STATUSES = ("UNVERIFIED", "VERIFIED", "REJECTED")
+
+
+def normalise_verification(rc, raw) -> str:
+    """Workbook status -> one of UNVERIFIED/VERIFIED/REJECTED (never None). Imports carry no verifying authority."""
+    value = (raw or "").strip().upper()
+    if not value:
+        return "UNVERIFIED"
+    if value not in VERIFICATION_STATUSES:
+        rc.issue("verification_status", Severity.WARNING, "UNKNOWN_VERIFICATION_STATUS",
+                 f"Unknown verification status '{raw}'; stored as UNVERIFIED.")
+        return "UNVERIFIED"
+    return value
+
+
 def _validate_progress(result, sheet, ctx, file_projects, all_projects):
     seen = set()
+    verified_rows: list[int] = []
     for row in sheet.rows:
         rc = RowCheck(result, "progress", row)
         prog_id = rc.text("progress_id", True)
@@ -341,11 +357,20 @@ def _validate_progress(result, sheet, ctx, file_projects, all_projects):
         verification = rc.text("verification_status")
         if verification is None and "verification_status" in sheet.columns:
             rc.issue("verification_status", Severity.INFO, "OPTIONAL_OMITTED", "Verification status not provided.")
+        verification = normalise_verification(rc, verification)
+        if verification == "VERIFIED":
+            verified_rows.append(row.number)
         record = {"source_progress_id": prog_id, "source_project_id": project, "progress_date": pdate,
                   "reported_physical_progress": pct, "milestone": rc.text("milestone"),
-                  "verification_status": verification.upper() if verification else None,
+                  "verification_status": verification,
+                  "verified_physical_progress": pct if verification == "VERIFIED" else None,
                   "original_values": _original(row), "row": row.number}
         _finish(result, "progress", rc, record)
+    if verified_rows:  # one summary per sheet instead of one issue per row
+        first = ", ".join(str(n) for n in verified_rows[:5]) + (", ..." if len(verified_rows) > 5 else "")
+        result.add("progress", None, "verification_status", Severity.INFO, "VERIFIED_BY_IMPORT",
+                   f"{len(verified_rows)} row(s) are marked VERIFIED in the workbook (rows {first}); "
+                   "no verifying authority is recorded for an import.")
 
 
 def _validate_documents(result, sheet, ctx, file_projects, all_projects):

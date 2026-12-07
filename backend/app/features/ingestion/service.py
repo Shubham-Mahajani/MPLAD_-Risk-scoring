@@ -158,13 +158,15 @@ def _snapshot(obj, sheet: str) -> dict:
     return {c: jsonable(getattr(obj, c)) for c in cols}
 
 
-def _version(db, user, batch, sheet, obj, change_type, changes):
-    db.add(RecordVersion(entity_type=ENTITY[sheet], entity_id=obj.id, source_id=getattr(obj, differ.SOURCE_KEY[sheet]),
+def _version(db, user, batch, sheet, obj, change_type, changes, source_id=None):
+    db.add(RecordVersion(entity_type=ENTITY[sheet], entity_id=obj.id,
+                         source_id=source_id or getattr(obj, differ.SOURCE_KEY[sheet]),
                          version=obj.version, change_type=change_type,
                          previous_values=json.loads(json.dumps(_snapshot(obj, sheet), default=jsonable)),
                          changes=changes, previous_batch_id=obj.ingestion_batch_id, batch_id=batch.id,
                          file_sha256=batch.file_sha256, changed_by=user.id))
-    obj.version = (obj.version or 1) + 1
+    if sheet != "documents":  # evidence `version` is the document-version number, never bumped by import
+        obj.version = (obj.version or 1) + 1
 
 
 def _jurisdiction_of(sheet, obj, project_districts: dict):
@@ -196,7 +198,7 @@ def _apply_updates(db, user, batch, diff, contractor_ids) -> int:
         for e in diff[sheet]["updated"]:
             obj = db.get(model, e["entity_id"])
             rec = e["record"]
-            _version(db, user, batch, sheet, obj, "UPDATED", e["changes"])
+            _version(db, user, batch, sheet, obj, "UPDATED", e["changes"], e["source_id"])
             for ch in e["changes"]:
                 f = ch["field"]
                 if f == "contractor_id":
@@ -205,6 +207,11 @@ def _apply_updates(db, user, batch, diff, contractor_ids) -> int:
                     obj.source_description = rec["description"]
                 else:
                     setattr(obj, f, ProjectStatus(rec[f]) if f == "project_status" else rec[f])
+            if sheet == "progress" and not obj.verified_by_user_id:
+                obj.verification_status = obj.verification_status or "UNVERIFIED"
+                obj.verified_physical_progress = (obj.reported_physical_progress
+                                                  if obj.verification_status == "VERIFIED" else None)
+                obj.verified_at = None  # an import records no verifying authority or time
             obj.ingestion_batch_id = batch.id
             obj.source_row_reference = f"{sheet.capitalize()}!{rec['row']}"
             if hasattr(obj, "original_values") and rec.get("original_values"):
@@ -223,12 +230,17 @@ def _withdraw(db, user, batch, diff) -> int:
         model = differ.MODEL[sheet]
         for e in diff[sheet]["removed"]:
             obj = db.get(model, e["entity_id"])
-            _version(db, user, batch, sheet, obj, "WITHDRAWN", [{"field": "record_status", "current": "ACTIVE",
-                                                               "incoming": "WITHDRAWN"}])
-            obj.record_status = "WITHDRAWN"
-            ledger.record(db, user.id, "RECORD_WITHDRAWN_BY_IMPORT", ENTITY[sheet], obj.id,
-                          {"batch_id": batch.id, "source_id": e["source_id"], "new_version": obj.version},
-                          _jurisdiction_of(sheet, obj, districts))
+            targets = [obj]
+            if sheet == "documents":  # a document is a version group: withdraw every version, keep the history
+                targets = db.scalars(select(model).where(model.document_group_id == obj.document_group_id,
+                                                         model.record_status == "ACTIVE")).all() or [obj]
+            for t in targets:
+                _version(db, user, batch, sheet, t, "WITHDRAWN", [{"field": "record_status", "current": "ACTIVE",
+                                                                   "incoming": "WITHDRAWN"}], e["source_id"])
+                t.record_status = "WITHDRAWN"
+                ledger.record(db, user.id, "RECORD_WITHDRAWN_BY_IMPORT", ENTITY[sheet], t.id,
+                              {"batch_id": batch.id, "source_id": e["source_id"], "new_version": t.version},
+                              _jurisdiction_of(sheet, t, districts))
             count += 1
     return count
 
@@ -277,7 +289,10 @@ def _persist(db: Session, user: User, batch: IngestionBatch, accepted: dict, dif
         db.add(ProgressUpdate(source_progress_id=x["source_progress_id"], project_id=project_ids[x["source_project_id"]],
                               reported_physical_progress=x["reported_physical_progress"],
                               progress_date=x["progress_date"], milestone=x["milestone"],
-                              verification_status=x["verification_status"], ingestion_batch_id=batch.id,
+                              verification_status=x["verification_status"] or "UNVERIFIED",
+                              verified_physical_progress=(x["reported_physical_progress"]
+                                                          if x["verification_status"] == "VERIFIED" else None),
+                              ingestion_batch_id=batch.id,
                               source_row_reference=f"Progress!{x['row']}", original_values=x["original_values"],
                               is_synthetic=config.SYNTHETIC_DATA_MODE))
     for e in diff["documents"]["new"]:

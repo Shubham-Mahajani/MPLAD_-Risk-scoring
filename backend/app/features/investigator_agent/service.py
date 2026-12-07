@@ -65,7 +65,8 @@ def build_context(db: Session, user: User, inv) -> dict:
     # only the evidence list is needed (detail() would also rebuild notes, history, assessment and project again)
     ev_rows = evidence_service.list_for_investigation(db, user, inv)[:MAX_DOCS]
     texts = dict(db.execute(select(EvidenceDocument.id, EvidenceDocument.extracted_text)
-                            .where(EvidenceDocument.id.in_([e["id"] for e in ev_rows]))).all())
+                            .where(EvidenceDocument.id.in_([e["id"] for e in ev_rows]),
+                                   EvidenceDocument.is_current.is_(True))).all())  # never superseded text
     notes = [n for n in investigations.notes_for(db, inv.id) if n["note_type"] != "SYSTEM_TRANSITION"]
     return {
         "investigation": {"id": inv.id, "title": inv.title, "reason_for_review": inv.reason_for_review,

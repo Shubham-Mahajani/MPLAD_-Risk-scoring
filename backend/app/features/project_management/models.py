@@ -153,7 +153,15 @@ class Payment(Base):
 
 class ProgressUpdate(Base):
     __tablename__ = "progress_updates"
-    __table_args__ = (CheckConstraint("reported_physical_progress BETWEEN 0 AND 100", name="ck_progress_range"),)
+    __table_args__ = (
+        CheckConstraint("reported_physical_progress BETWEEN 0 AND 100", name="ck_progress_range"),
+        CheckConstraint("verification_status IN ('UNVERIFIED','VERIFIED','REJECTED')",
+                        name="ck_progress_verification_status"),
+        CheckConstraint("verified_physical_progress IS NULL OR verified_physical_progress BETWEEN 0 AND 100",
+                        name="ck_progress_verified_range"),
+        Index("ix_progress_verification_project", "verification_status", "project_id"),
+        Index("ix_progress_project_date", "project_id", text("progress_date DESC")),
+    )
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("prog"))
     source_progress_id: Mapped[str] = mapped_column(String(100), unique=True)
@@ -162,7 +170,13 @@ class ProgressUpdate(Base):
     progress_date: Mapped[date] = mapped_column(Date)
     milestone: Mapped[str | None] = mapped_column(String(300))
     reported_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
-    verification_status: Mapped[str | None] = mapped_column(String(60))
+    verification_status: Mapped[str] = mapped_column(String(60), default="UNVERIFIED", server_default="UNVERIFIED",
+                                                     nullable=False)
+    verified_physical_progress: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    verified_by_user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", name="fk_progress_verified_by_user_id"))
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verification_note: Mapped[str | None] = mapped_column(Text)
     evidence_id: Mapped[str | None] = mapped_column(ForeignKey("evidence_documents.id"))
     ingestion_batch_id: Mapped[str | None] = mapped_column(ForeignKey("ingestion_batches.id"), index=True)
     source_row_reference: Mapped[str | None] = mapped_column(String(100))

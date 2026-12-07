@@ -1,9 +1,11 @@
 import logging
+import os
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).parent / ".env")
+if not os.environ.get("DATABASE_URL"):  # an explicit DATABASE_URL (local/test DB) means: never read .env
+    load_dotenv(Path(__file__).parent / ".env")
 
 from fastapi import FastAPI  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402

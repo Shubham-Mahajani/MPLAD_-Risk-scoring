@@ -143,7 +143,7 @@ def summary(db: Session, user: User, district_id: str | None = None) -> dict:
                 ).label("rn"),
             )
             .join(Project, Project.id == ProgressUpdate.project_id)
-            .where(*clauses, ProgressUpdate.record_status == "ACTIVE")
+            .where(*clauses, ProgressUpdate.record_status == "ACTIVE", ProgressUpdate.verification_status != "REJECTED")
             .subquery()
         )
         avg_progress = _num(db.scalar(select(func.avg(ranked.c.pct)).where(ranked.c.rn == 1)))
@@ -173,6 +173,11 @@ def summary(db: Session, user: User, district_id: str | None = None) -> dict:
         for action, etype, eid, occurred_at in db.execute(activity_q).all()
     ]
 
+    progress_verification = {}
+    if can(user.role, "project.verify_progress"):
+        from app.features.project_management.verification import verification_counts
+        progress_verification = verification_counts(db, clauses)
+
     return {
         "scope": {"role": user.role.value, "district_ids": scope},
         "projects_total": total,
@@ -188,5 +193,6 @@ def summary(db: Session, user: User, district_id: str | None = None) -> dict:
         "average_coverage": avg_cov,
         "average_data_completeness": avg_comp,
         "districts": districts,
+        "progress_verification": progress_verification,
         "disclaimer": "Risk bands are review-priority signals requiring verification; they are not fraud probabilities.",
     }

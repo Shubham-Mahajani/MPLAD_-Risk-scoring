@@ -79,3 +79,9 @@ class ProgressUpdateCreate(BaseModel):
     progress_date: date
     milestone: str | None = Field(default=None, max_length=300)
     evidence_id: str | None = None
+
+
+class ProgressVerifyIn(BaseModel):
+    decision: Literal["VERIFY", "REJECT"]
+    verified_physical_progress: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
+    note: str | None = Field(default=None, max_length=1000)

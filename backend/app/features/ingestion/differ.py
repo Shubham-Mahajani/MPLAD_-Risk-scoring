@@ -50,9 +50,26 @@ def _incoming(sheet: str, rec: dict, contractor_ids: dict) -> dict:
     return rec
 
 
+def _current_versions(db: Session, by_source: dict) -> None:
+    """Documents are version groups: diff against the group's CURRENT version (the imported row is version 1 and
+    carries the source id; uploaded versions have none)."""
+    groups = {o.document_group_id: src for src, o in by_source.items()}
+    if not groups:
+        return
+    for cur in db.scalars(select(EvidenceDocument).where(EvidenceDocument.document_group_id.in_(list(groups)),
+                                                         EvidenceDocument.is_current.is_(True))).all():
+        by_source[groups[cur.document_group_id]] = cur
+
+
 def _changes(sheet: str, obj, incoming: dict) -> list:
     out = []
     for f in UPDATABLE[sheet]:
+        # The filename of an uploaded version is file-derived; the sheet never overrides it.
+        if sheet == "documents" and f == "original_filename" and (obj.version or 1) > 1:
+            continue
+        # An authority's decision is never overwritten by an import.
+        if sheet == "progress" and f == "verification_status" and getattr(obj, "verified_by_user_id", None):
+            continue
         cur, new = _norm(getattr(obj, f)), _norm(incoming.get(f))
         if cur != new:
             out.append({"field": f, "current": jsonable(getattr(obj, f)), "incoming": jsonable(incoming.get(f))})
@@ -77,6 +94,8 @@ def build(db: Session, accepted: dict, file_ids: dict, allowed_districts: set) -
         if q is not None and sheet == "projects":
             q = q.where(Project.source_namespace == NAMESPACE)
         existing[sheet] = {getattr(o, key): o for o in db.scalars(q).all()} if q is not None else {}
+        if sheet == "documents":
+            _current_versions(db, existing[sheet])
     child_projects = _project_source_of(db, {o.project_id for s in ("payments", "progress", "documents")
                                              for o in existing[s].values()})
     for sheet in SHEETS:
@@ -99,6 +118,15 @@ def build(db: Session, accepted: dict, file_ids: dict, allowed_districts: set) -
                 diff[sheet]["conflicting"].append({**entry, "reason": reason})
                 continue
             changes = _changes(sheet, obj, _incoming(sheet, rec, contractor_ids))
+            if sheet == "progress" and obj.verified_by_user_id:
+                # decided by an authority: an import never changes any field of the row
+                if changes:
+                    diff[sheet]["conflicting"].append({**entry, "reason": (
+                        "Decided by an authority (" + obj.verification_status + "); an import cannot change "
+                        "fields of a decided progress update: " + ", ".join(c["field"] for c in changes) + ".")})
+                else:
+                    diff[sheet]["unchanged"].append(entry)
+                continue
             target = "updated" if changes else "unchanged"
             diff[sheet][target].append({**entry, "record": rec, "changes": changes} if changes else entry)
     _removed(db, diff, accepted, file_ids, allowed_districts)

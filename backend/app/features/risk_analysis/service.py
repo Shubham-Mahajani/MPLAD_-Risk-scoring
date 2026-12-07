@@ -58,9 +58,12 @@ def _load(db: Session, district_ids: set):
         .where(ProgressUpdate.project_id.in_(pdict), ProgressUpdate.record_status == "ACTIVE")
     ).all():
         progs[x.project_id].append({"id": x.id, "reported_physical_progress": x.reported_physical_progress,
-                                    "progress_date": x.progress_date, "verification_status": x.verification_status})
+                                    "progress_date": x.progress_date, "verification_status": x.verification_status,
+                                    "verified_physical_progress": x.verified_physical_progress,
+                                    "verified_at": x.verified_at})
     for pid, n in db.execute(select(EvidenceDocument.project_id, func.count()).where(
-            EvidenceDocument.project_id.in_(pdict), EvidenceDocument.record_status == "ACTIVE")
+            EvidenceDocument.project_id.in_(pdict), EvidenceDocument.record_status == "ACTIVE",
+            EvidenceDocument.is_current.is_(True))
             .group_by(EvidenceDocument.project_id)).all():
         docs[pid] = n
     return pdict, pays, progs, docs

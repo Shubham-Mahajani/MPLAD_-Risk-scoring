@@ -9,9 +9,10 @@ from sqlalchemy.orm import Session
 from app.core.auth import require_permission
 from app.core.db import get_db
 from app.features.auth.models import User
-from app.features.project_management import service
+from app.features.project_management import service, verification
 from app.features.project_management.schemas import (AssignmentIn, FeasibilityReviewIn, PaymentCreate,
-                                                     ProgressUpdateCreate, ProjectStatusUpdate, RecommendationIn,
+                                                     ProgressUpdateCreate, ProgressVerifyIn,
+                                                     ProjectStatusUpdate, RecommendationIn,
                                                      SanctionIn)
 from app.shared.enums import JurisdictionType, ProjectStatus
 from app.shared.envelopes import Pagination, ok, paged
@@ -92,6 +93,28 @@ def record_payment(project_id: str, body: PaymentCreate,
 def submit_progress(project_id: str, body: ProgressUpdateCreate,
                     user: User = Depends(require_permission("project.update_progress")), db: Session = Depends(get_db)):
     return ok(service.submit_progress(db, user, project_id, body))
+
+
+@router.get("/projects/{project_id}/progress-updates")
+def list_progress(project_id: str, user: User = Depends(require_permission("project.view_progress")),
+                  db: Session = Depends(get_db)):
+    return ok(verification.list_project_progress(db, user, project_id))
+
+
+@router.post("/projects/{project_id}/progress-updates/{progress_id}/verify")
+def verify_progress(project_id: str, progress_id: str, body: ProgressVerifyIn,
+                    user: User = Depends(require_permission("project.verify_progress")), db: Session = Depends(get_db)):
+    return ok(verification.verify_progress(db, user, project_id, progress_id, body))
+
+
+@router.get("/progress-updates")
+def progress_verification_queue(pg: Pagination = Depends(),
+                                status: str = Query("UNVERIFIED", pattern="^(UNVERIFIED|VERIFIED|REJECTED)$"),
+                                district_id: str | None = None,
+                                user: User = Depends(require_permission("project.verify_progress")),
+                                db: Session = Depends(get_db)):
+    items, total = verification.verification_queue(db, user, status, district_id, pg.offset, pg.page_size)
+    return paged(items, pg.page, pg.page_size, total)
 
 
 @router.get("/jurisdictions")

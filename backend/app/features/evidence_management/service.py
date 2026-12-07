@@ -6,7 +6,7 @@ from urllib.parse import quote
 from datetime import date
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm import Session, aliased, defer
 
 from app.core import config
 from app.core.errors import ApiError
@@ -35,13 +35,35 @@ MAGIC = {".pdf": [b"%PDF-"], ".png": [b"\x89PNG\r\n\x1a\n"], ".jpg": [b"\xff\xd8
 MAX_EXTRACT_CHARS = 20000
 FIELDS = ["id", "project_id", "investigation_id", "document_type", "original_filename", "mime_type", "file_size",
           "sha256", "storage_backend", "uploaded_by", "uploaded_at", "version", "source_description", "document_date",
-          "is_reference_only", "last_verified_at", "last_verify_status", "is_synthetic"]
+          "is_reference_only", "last_verified_at", "last_verify_status", "is_synthetic",
+          "document_group_id", "is_current", "supersedes_id", "change_note"]
+MAX_CHANGE_NOTE = 500
 INTEGRITY_NOTE = "Byte equality only; this does not prove the document is truthful or authentic."
 
 
-def to_dict(d: EvidenceDocument) -> dict:
+def to_dict(d: EvidenceDocument, version_count: int | None = None) -> dict:
     return {**row_dict(d, FIELDS), "hash_algorithm": "SHA-256",
-            "has_file": (not d.is_reference_only) and bool(d.storage_key)}
+            "has_file": (not d.is_reference_only) and bool(d.storage_key),
+            "version_count": version_count if version_count is not None else d.version}
+
+
+def _version_count_col():
+    """Correlated count of ACTIVE versions in the row's group, selected in the same query as the rows."""
+    g = aliased(EvidenceDocument)
+    return (select(func.count(g.id)).where(g.document_group_id == EvidenceDocument.document_group_id,
+                                           g.record_status == "ACTIVE")
+            .correlate(EvidenceDocument).scalar_subquery().label("version_count"))
+
+
+def version_counts(db: Session, group_ids) -> dict[str, int]:
+    """Number of ACTIVE versions per document group (one grouped query)."""
+    group_ids = list({g for g in group_ids if g})
+    if not group_ids:
+        return {}
+    return dict(db.execute(select(EvidenceDocument.document_group_id, func.count(EvidenceDocument.id))
+                           .where(EvidenceDocument.document_group_id.in_(group_ids),
+                                  EvidenceDocument.record_status == "ACTIVE")
+                           .group_by(EvidenceDocument.document_group_id)).all())
 
 
 def _scope(db: Session, user: User):
@@ -75,20 +97,24 @@ def list_evidence(db: Session, user: User, filters: dict, offset: int, limit: in
         q = q.where(EvidenceDocument.project_id == filters["project_id"])
     if filters.get("investigation_id"):
         q = q.where(EvidenceDocument.investigation_id == filters["investigation_id"])
+    if not filters.get("include_history"):
+        q = q.where(EvidenceDocument.is_current.is_(True))
     total = db.scalar(q.with_only_columns(func.count(EvidenceDocument.id), maintain_column_froms=True))
-    rows = db.scalars(q.options(defer(EvidenceDocument.extracted_text))  # up to 20k chars/row, never listed
+    rows = db.execute(q.add_columns(_version_count_col())
+                      .options(defer(EvidenceDocument.extracted_text))  # up to 20k chars/row, never listed
                       .order_by(EvidenceDocument.uploaded_at.desc()).offset(offset).limit(limit)).all()
-    return [to_dict(d) for d in rows], total
+    return [to_dict(d, n) for d, n in rows], total
 
 
 def list_for_investigation(db: Session, user: User, inv) -> list[dict]:
     from sqlalchemy import or_
-    rows = db.scalars(_base(db, user).where(or_(EvidenceDocument.investigation_id == inv.id,
+    rows = db.execute(_base(db, user).add_columns(_version_count_col()).where(or_(EvidenceDocument.investigation_id == inv.id,
                                                 (EvidenceDocument.project_id == inv.project_id)
                                                 & EvidenceDocument.investigation_id.is_(None)))
+                      .where(EvidenceDocument.is_current.is_(True))
                       .options(defer(EvidenceDocument.extracted_text))
                       .order_by(EvidenceDocument.uploaded_at)).all()
-    return [to_dict(d) for d in rows]
+    return [to_dict(d, n) for d, n in rows]
 
 
 def _ext(filename: str) -> str:
@@ -202,6 +228,7 @@ def upload(db: Session, user: User, *, filename: str, client_mime: str | None, d
                          storage_backend=store.backend, extracted_text=extract_text(ext, data),
                          is_synthetic=project.is_synthetic)
     try:
+        d.document_group_id = d.id  # first version: the group id is the document's own id
         db.add(d)
         db.flush()
         ledger.record(db, user.id, "EVIDENCE_UPLOADED", "evidence", d.id,
@@ -213,7 +240,7 @@ def upload(db: Session, user: User, *, filename: str, client_mime: str | None, d
         db.rollback()
         store.delete(key)
         raise
-    return to_dict(d)
+    return to_dict(d, 1)
 
 
 def _district(db: Session, d: EvidenceDocument) -> str | None:
@@ -246,3 +273,91 @@ def verify(db: Session, user: User, evidence_id: str) -> dict:
     db.commit()
     return {"evidence_id": d.id, "status": status, "recorded_sha256": d.sha256, "computed_sha256": computed,
             "verified_at": now.isoformat(), "note": INTEGRITY_NOTE}
+
+
+def _lock_current(db: Session, group_id: str) -> EvidenceDocument:
+    """Row-lock the group's current version (SELECT ... FOR UPDATE) so concurrent uploads serialise. A waiter whose
+    row was superseded in the meantime re-reads and locks the new current row."""
+    for _ in range(3):
+        cur = db.scalar(select(EvidenceDocument).options(defer(EvidenceDocument.extracted_text))
+                        .where(EvidenceDocument.document_group_id == group_id, EvidenceDocument.is_current.is_(True))
+                        .with_for_update())
+        if cur is not None:
+            return cur
+    raise ApiError(409, "INVALID_STATE_TRANSITION", "The document changed while uploading; please retry.")
+
+
+def upload_version(db: Session, user: User, evidence_id: str, *, filename: str, client_mime: str | None,
+                   data: bytes, change_note: str | None) -> dict:
+    """Add an immutable new version on top of the group's current version (atomic flag flip + one audit event)."""
+    from sqlalchemy.exc import IntegrityError
+    from app.features.investigation.models import Investigation
+    from app.shared.enums import InvestigationStatus
+    anchor = get_visible(db, user, evidence_id)  # 404 when not visible (scope, IA on case evidence, ...)
+    note = (change_note or "").strip() or None
+    if note and len(note) > MAX_CHANGE_NOTE:
+        raise ApiError(422, "VALIDATION_ERROR", f"change_note must be at most {MAX_CHANGE_NOTE} characters.",
+                       [{"field": "change_note", "message": f"At most {MAX_CHANGE_NOTE} characters."}])
+    ext = validate_file(filename, client_mime, data)
+    digest = hashlib.sha256(data).hexdigest()
+    cur = _lock_current(db, anchor.document_group_id)
+    if cur.record_status != "ACTIVE":
+        raise ApiError(404, "NOT_FOUND", "Evidence not found.")
+    if cur.investigation_id:
+        inv = db.get(Investigation, cur.investigation_id)
+        if inv is not None and inv.investigation_status == InvestigationStatus.CLOSED:
+            raise ApiError(409, "INVALID_STATE_TRANSITION", "The investigation is closed; evidence cannot be changed.")
+    if cur.sha256 and cur.sha256 == digest:
+        raise ApiError(409, "INVALID_STATE_TRANSITION", "The file is identical to the current version.")
+    store = storage.default_store()
+    new_version = cur.version + 1
+    nid = new_id("evd")
+    key = storage.object_key(nid, new_version)
+    store.put(key, data)
+    safe_name = sanitize_filename(filename)
+    prev_hash, prev_version, prev_id = cur.sha256, cur.version, cur.id
+    district_id = _district(db, cur)
+    try:
+        cur.is_current = False
+        db.flush()  # clear the old flag before inserting the new current row (partial unique index)
+        d = EvidenceDocument(
+            id=nid, document_group_id=cur.document_group_id, supersedes_id=prev_id, is_current=True,
+            project_id=cur.project_id, investigation_id=cur.investigation_id, document_type=cur.document_type,
+            original_filename=safe_name, storage_key=key, mime_type=EXT_MIME[ext], file_size=len(data), sha256=digest,
+            uploaded_by=user.id, uploaded_at=utcnow(), version=new_version, source_description=cur.source_description,
+            document_date=cur.document_date, is_reference_only=False, storage_backend=store.backend,
+            extracted_text=extract_text(ext, data), is_synthetic=cur.is_synthetic, change_note=note,
+            last_verified_at=None, last_verify_status=None)
+        db.add(d)
+        db.flush()
+        ledger.record(db, user.id, "EVIDENCE_VERSION_UPLOADED", "evidence", d.id,
+                      {"group_id": d.document_group_id, "from_version": prev_version, "to_version": new_version,
+                       "sha256_prev": prev_hash, "sha256_new": digest, "change_note": note}, district_id)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        store.delete(key)
+        raise ApiError(409, "INVALID_STATE_TRANSITION", "Another version was uploaded at the same time; please retry.")
+    except Exception:
+        db.rollback()
+        store.delete(key)
+        raise
+    return to_dict(d, new_version)
+
+
+VERSION_FIELDS = ["id", "document_group_id", "supersedes_id", "version", "is_current", "sha256", "file_size",
+                  "mime_type", "original_filename", "uploaded_at", "change_note", "last_verify_status",
+                  "last_verified_at", "is_reference_only"]
+
+
+def list_versions(db: Session, user: User, evidence_id: str) -> list[dict]:
+    """All versions of the document group, newest first (same visibility rule as the evidence list)."""
+    anchor = get_visible(db, user, evidence_id)
+    rows = db.scalars(_base(db, user).options(defer(EvidenceDocument.extracted_text))
+                      .where(EvidenceDocument.document_group_id == anchor.document_group_id)
+                      .order_by(EvidenceDocument.version.desc())).all()
+    uploader_ids = {r.uploaded_by for r in rows if r.uploaded_by}
+    names = dict(db.execute(select(User.id, User.display_name).where(User.id.in_(uploader_ids))).all()) if uploader_ids else {}
+    return [{**row_dict(r, VERSION_FIELDS),
+             "uploaded_by": {"id": r.uploaded_by, "display_name": names.get(r.uploaded_by)} if r.uploaded_by else None,
+             "has_file": (not r.is_reference_only) and bool(r.storage_key)} for r in rows]

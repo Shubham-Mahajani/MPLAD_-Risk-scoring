@@ -21,7 +21,7 @@ def completeness(project: dict, payments: list, progress: list, documents: int) 
     checks = {f: project.get(f) not in (None, "") for f in COMPLETENESS_FIELDS}
     checks["payments_recorded"] = bool(payments)
     checks["contractor_linked_payments"] = any(p.get("contractor_id") for p in payments)
-    checks["progress_reported"] = bool(progress)
+    checks["progress_reported"] = any((p.get("verification_status") or "").upper() != "REJECTED" for p in progress)
     checks["verified_progress"] = any((p.get("verification_status") or "").upper() == "VERIFIED" for p in progress)
     checks["documents_referenced"] = documents > 0
     present = sum(checks.values())
