@@ -30,5 +30,6 @@ SYNTHETIC_DATA_MODE = os.environ.get("SYNTHETIC_DATA_MODE", "true").lower() == "
 AUTH_ENV = "live" if os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_") else "preview"
 FILE_STORAGE_BUCKET = os.environ.get("FILE_STORAGE_BUCKET") or None
 LOCAL_STORAGE_DIR = os.environ.get("LOCAL_STORAGE_DIR") or str(REPO_ROOT / "uploads" / "evidence")
+EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY") or None
 LLM_API_KEY = os.environ.get("LLM_API_KEY") or None
 LLM_MODEL = os.environ.get("LLM_MODEL") or "gpt-4o-mini"

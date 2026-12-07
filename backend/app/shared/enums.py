@@ -94,6 +94,7 @@ class NoteType(StrEnum):
 class StorageBackend(StrEnum):
     LOCAL = "LOCAL"
     S3 = "S3"
+    EMERGENT = "EMERGENT"
 
 
 class ProgressVerificationStatus(StrEnum):

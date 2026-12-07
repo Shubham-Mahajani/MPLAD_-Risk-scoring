@@ -1,4 +1,8 @@
+import os
+import threading
 from pathlib import Path
+
+import requests
 
 from app.core import config
 from app.shared.enums import StorageBackend
@@ -49,13 +53,64 @@ class S3Storage:
         self.client.delete_object(Bucket=self.bucket, Key=key)
 
 
+class EmergentStorage:
+    """Emergent-managed object storage; keys are prefixed with the app name. No delete API exists."""
+    backend = StorageBackend.EMERGENT
+    PREFIX = "mplads-risk"
+    _storage_key: str | None = None
+    _lock = threading.Lock()
+
+    @staticmethod
+    def _url() -> str:
+        base = (os.environ.get("INTEGRATION_PROXY_URL") or "").strip() or "https://integrations.emergentagent.com"
+        return base.rstrip("/") + "/objstore/api/v1/storage"
+
+    @classmethod
+    def _key(cls, force: bool = False) -> str:
+        with cls._lock:
+            if cls._storage_key and not force:
+                return cls._storage_key
+            r = requests.post(f"{cls._url()}/init", json={"emergent_key": config.EMERGENT_LLM_KEY}, timeout=30)
+            r.raise_for_status()
+            cls._storage_key = r.json()["storage_key"]
+            return cls._storage_key
+
+    def _request(self, method: str, key: str, **kw) -> requests.Response:
+        url = f"{self._url()}/objects/{self.PREFIX}/{key}"
+        extra = kw.pop("headers", {})
+        r = requests.request(method, url, headers={"X-Storage-Key": self._key(), **extra}, **kw)
+        if r.status_code == 404:  # stale storage key or missing object: refresh the key and retry once
+            r = requests.request(method, url, headers={"X-Storage-Key": self._key(force=True), **extra}, **kw)
+        return r
+
+    def put(self, key: str, data: bytes) -> None:
+        r = self._request("PUT", key, data=data, timeout=120, headers={"Content-Type": "application/octet-stream"})
+        r.raise_for_status()
+
+    def get(self, key: str) -> bytes | None:
+        r = self._request("GET", key, timeout=60)
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        return r.content
+
+    def delete(self, key: str) -> None:
+        pass  # orphaned objects are harmless; the DB row is the source of truth
+
+
 def default_store():
-    return S3Storage(config.FILE_STORAGE_BUCKET) if config.FILE_STORAGE_BUCKET else LocalStorage(config.LOCAL_STORAGE_DIR)
+    if config.FILE_STORAGE_BUCKET:
+        return S3Storage(config.FILE_STORAGE_BUCKET)
+    if config.EMERGENT_LLM_KEY:
+        return EmergentStorage()
+    return LocalStorage(config.LOCAL_STORAGE_DIR)
 
 
 def store_for(backend: StorageBackend):
     if backend == StorageBackend.S3:
         return S3Storage(config.FILE_STORAGE_BUCKET)
+    if backend == StorageBackend.EMERGENT:
+        return EmergentStorage()
     return LocalStorage(config.LOCAL_STORAGE_DIR)
 
 
