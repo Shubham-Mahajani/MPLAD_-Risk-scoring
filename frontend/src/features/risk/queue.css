@@ -72,10 +72,13 @@
 .rq-meta-dist { display: none; }
 .rq-c-district { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rq-c-band .badge { max-width: 100%; }
+.rq-c-band .badge { white-space: nowrap; }
+.rq-c-band .rq-prio { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rq-prio { margin-top: 4px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: normal; }
 .rq-score { display: flex; flex-direction: column; gap: 3px; }
 .rq-table .scorewrap { display: grid; grid-template-columns: 36px minmax(40px, 96px); gap: 12px; align-items: center; }
 .rq-score-num { text-align: right; font-family: inherit; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rq-c-score .rq-score-num, .rq-c-score .rq-partial-label, .rq-c-score > .muted { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rq-table .scorewrap .scorebar { width: 100%; height: 8px; }
 .rq-partial-label { line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .rq-table .cp-text { display: none; }

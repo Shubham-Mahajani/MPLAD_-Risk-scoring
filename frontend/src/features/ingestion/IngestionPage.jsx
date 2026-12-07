@@ -259,7 +259,7 @@ function History({ rows, error }) {
       <tbody>
         {rows.map((b) => (
           <tr key={b.id} className="clickable" onClick={() => navigate(`/ingestion/${b.id}`)} data-testid={`history-row-${b.id}`}>
-            <td><Link className="row-link" to={`/ingestion/${b.id}`} data-testid={`history-link-${b.id}`}>{formatDateTime(b.uploaded_at)}</Link></td><td className="hist-file" title={b.original_filename}>{b.original_filename}</td>
+            <td><Link className="row-link cell-chip" to={`/ingestion/${b.id}`} data-testid={`history-link-${b.id}`}>{formatDateTime(b.uploaded_at)}</Link></td><td className="hist-file" title={b.original_filename}>{b.original_filename}</td>
             <td><Tag tone={b.status === "CONFIRMED" ? "ok" : "info"}>{batchStatus(b.status)}</Tag></td>
             <td className="right num">{b.accepted_rows}</td><td className="right num">{b.rejected_rows}</td><td className="right num">{b.warning_count}</td>
           </tr>

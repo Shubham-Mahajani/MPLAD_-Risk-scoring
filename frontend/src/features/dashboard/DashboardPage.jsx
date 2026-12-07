@@ -241,13 +241,13 @@ export default function DashboardPage() {
                 <tbody>
                   {districts.map((x) => (
                     <tr key={x.district_id} data-testid={`district-row-${x.district_id}`}>
-                      <td>{x.district_name}</td>
+                      <td title={x.district_name}><span className="cell-text-2">{x.district_name}</span></td>
                       <td className="right num">{x.projects_total}</td>
                       <td className="right"><Money value={x.total_sanctioned} /></td>
                       <td><MiniBand bands={x.risk_bands} total={x.projects_total} /></td>
                       <td>
-                        {can("project.view") && <Link to={`/projects?district_id=${encodeURIComponent(x.district_id)}`}>{t("dashColProjects")}</Link>}{" "}
-                        <Link to={`/risk-queue?district_id=${encodeURIComponent(x.district_id)}`}>{t("dashOpenRiskQueue")}</Link>
+                        {can("project.view") && <Link className="cell-chip" to={`/projects?district_id=${encodeURIComponent(x.district_id)}`}>{t("dashColProjects")}</Link>}{" "}
+                        <Link className="cell-chip" to={`/risk-queue?district_id=${encodeURIComponent(x.district_id)}`}>{t("dashOpenRiskQueue")}</Link>
                       </td>
                     </tr>
                   ))}

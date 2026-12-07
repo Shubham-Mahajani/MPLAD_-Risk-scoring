@@ -54,3 +54,7 @@
 /* final: hash cell stays one truncated line even under the global .table td net */
 [data-testid="evidence-table"] td.ev-fp, .table td.ev-fp { max-width: 11rem; width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
 [data-testid="evidence-table"] td:first-child { min-width: 180px; }
+
+/* TABLE-HARDEN: verification-status cell (col 4) never grows the row: pill and timestamp stay on one line and clip */
+[data-testid="evidence-table"] td:nth-child(4) .tag, [data-testid="evidence-table"] td:nth-child(4) .badge { display: inline-block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+[data-testid="evidence-table"] td:nth-child(4) .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
