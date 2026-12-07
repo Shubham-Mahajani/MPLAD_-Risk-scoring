@@ -15,7 +15,7 @@ Frontend: `npm test` exists as the CRA default but no frontend test files are pr
 
 Known results, stated only as recorded in this repository (not re-run when this README was written):
 
-- An earlier internal backend review (its file, `BACKEND_REVIEW2.md`, is no longer in the repository) recorded the unit suite as 78 passed, 1 skipped, with integration tests not run. The current unit result is given in SETUP.md (84 passed, 1 skipped on 2026-12-07).
+- An earlier internal backend review (its file, `BACKEND_REVIEW2.md`, is no longer in the repository) recorded the unit suite as 78 passed, 1 skipped, with integration tests not run. The current unit result is given in SETUP.md (318 passed, 1 skipped on 2026-12-07).
 - `test_reports/pytest/` holds JUnit files from 2026-12-06 iterations: `e2e_results.xml` 18 tests with 1 failure; `iteration_2_regression.xml` 18 tests with 2 failures; `iteration_2_diff_risk.xml` 13 tests and `iter3_retest.xml` 11 tests with 0 failures. Later fixes are not reflected in these files. `memory/PRD.md` records "iteration_3: 100%" and 48/48 unit plus integration tests at the Stage 0 freeze.
 - Treat all of the above as historical. Run the suites yourself before relying on them. The AI-brief LLM call, the S3 storage path and PDF rendering in a viewer were not verified by those runs.
 
@@ -47,14 +47,17 @@ Known results, stated only as recorded in this repository (not re-run when this 
 3. Performance indexes from `0006` are not created concurrently and are not declared in the models, so Alembic autogenerate would propose dropping them.
 4. Dashboard average data completeness divides by assessment count including rows with a null completeness score (minor numeric drift).
 5. Investigation list does about three lookups per row (project, district, reviewer).
-6. Evidence upload does not check that the target investigation is open; PDF text extraction runs in the request thread with only a page cap.
+6. First-time evidence upload (`POST /evidence`) does not check that the target investigation is open (new versions do and return 409 for a closed case); PDF text extraction runs in the request thread with only a page cap.
+7. Evidence versioning: any role with `evidence.upload` who can see a non-case document can supersede it (an Implementing Agency can add a version to a District Authority's or Auditor's document on the same project); the earlier version is kept and audited, but there is no same-uploader restriction. Files of superseded versions are kept in storage indefinitely (no purge). The workbook importer diffs against the current version of a document and a withdrawal withdraws every version of the group.
+8. Progress verification limits: decisions are final (no un-verify or re-decide; the agency must report again); no bulk verify; the self-verification block rarely applies because only agencies report and only authorities decide; verification is by a single District Authority with no second reviewer; imported and pre-0008 progress stays `UNVERIFIED` unless the workbook said `VERIFIED` (then it counts as verified with no verifier recorded). Pending updates on a `COMPLETED`, `CANCELLED` or `REJECTED` project cannot be decided and are hidden from the queue.
+9. Frontend polish and performance: static help tables can grow tall on very long text; a narrow column can clip text without an ellipsis; Clerk is in the initial bundle (a load-time cost); the cold-load target of 1.6 s or less is not fully met (no benchmark results are stored in the repository).
 
 ### Known limitations and next steps
 
 - Synthetic data only; no real-data connectors; thresholds, weights and bands are demo values, not calibrated.
 - Agency assignment is allowed from `RECOMMENDED`; the intended feasibility-then-sanction order is not enforced for assignment.
-- Agency-submitted progress is always `UNVERIFIED` and there is no verification workflow, which limits the payment-versus-progress detector's confidence.
-- Evidence has no new-version flow; reference-only workbook documents carry no file.
+- Agency-submitted progress starts `UNVERIFIED`; the payment-versus-progress detector's confidence stays LOW for any project whose progress no District Authority has verified. See issue 8 above for the verification limits.
+- Reference-only workbook documents carry no file (they can receive one as a new version).
 - The district map is schematic, not geographic; it is thin with four districts.
 - Hindi coverage is unreviewed and backend text and PDFs are English only.
 - Accessibility is self-assessed, not tested with assistive technology or certified.
@@ -62,7 +65,7 @@ Known results, stated only as recorded in this repository (not re-run when this 
 - No frontend automated tests; no CI configuration is present in the repository; no rate limiting or production deployment configuration.
 - Integration and end-to-end tests need a database and, for e2e, a live environment; recorded results are historical.
 - Contract drift: `contracts/openapi.yaml` is the source of truth by policy, but it should be re-checked against the routers after each change.
-- Next steps (candid): fix the known issues above; add a progress-verification step and evidence versioning; confirm access terms and licences before any real-data work; run an assistive-technology review; add CI that runs the unit suite and a migration round trip.
+- Next steps (candid): fix the known issues above; confirm access terms and licences before any real-data work; run an assistive-technology review; add CI that runs the unit suite and a migration round trip.
 
 ### License and attribution
 

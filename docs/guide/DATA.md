@@ -39,6 +39,23 @@ Required columns per sheet are enforced by `ingestion/validator.py`; the narrati
 
 Columns that must hold a value (blank is an error): for `Projects`, `project_id`, `title`, `state`, `district`, `sanctioned_amount`, `project_status`; for the other sheets, all required columns. Other required columns may be blank and give a WARNING (stored as missing, not zero). `project_status` accepts the lifecycle values (case and separators normalised).
 
+### Versioning and verification columns (migration 0008)
+
+| Table | Column | Meaning |
+|---|---|---|
+| `evidence_documents` | `document_group_id` (NOT NULL, indexed) | Shared by all versions of one logical document; backfilled to the row's own `id` |
+| | `is_current` (NOT NULL, default true) | Exactly one current row per group (partial unique index); backfilled true |
+| | `supersedes_id` (FK, null) | Previous version row |
+| | `change_note` (null; API limit 500 chars) | Why this version exists |
+| | `version` (existing) | Unique per group (`group_id, version`) |
+| `progress_updates` | `verification_status` (NOT NULL, default `UNVERIFIED`, CHECK) | `UNVERIFIED`, `VERIFIED` or `REJECTED` |
+| | `verified_physical_progress` Numeric(5,2) (null, CHECK 0 to 100) | Verified figure (the reported value unless corrected); used by the risk engine |
+| | `verified_by_user_id` (FK users), `verified_at`, `verification_note` | Who decided, when, and why (API note limit 1000 chars) |
+
+Backfill semantics: every existing document becomes its own group and the current version. Progress statuses that are NULL, blank or not one of the three values become `UNVERIFIED` (irreversible; the original strings are not kept). Legacy `VERIFIED` rows get `verified_physical_progress = reported` and `verified_at = created_at`, with no verifier recorded.
+
+Workbook import: the `Progress` sheet `verification_status` is normalised. Blank becomes `UNVERIFIED`; `VERIFIED`, `UNVERIFIED` and `REJECTED` are accepted (case-insensitive); anything else becomes `UNVERIFIED` with a WARNING (`UNKNOWN_VERIFICATION_STATUS`); `VERIFIED` also raises an INFO (`VERIFIED_BY_IMPORT`) because no verifying authority is recorded. An imported `VERIFIED` row stores the reported value as its verified value and has no verifier. A re-import never overwrites the status of a row that a District Authority decided (`verified_by_user_id` set).
+
 ### Roadmap for real data (not started)
 
 The project charter lists live e-SAKSHI, PFMS, banking or treasury integration as out of scope for the MVP and states the product is not a replacement for them. The items below are candidate directions only; they are not implemented and no source terms, licences or access rules have been confirmed.

@@ -47,6 +47,7 @@ The port is your choice; the frontend reaches it through `REACT_APP_BACKEND_URL`
 What happens at startup (`app/core/startup.py`, in order):
 
 1. `alembic upgrade head` runs all migrations.
+   Migration `0008_evidence_versions_progress_verification` (revises `0007_query_optimisation`) applies at the **next backend start** in this step; nothing else applies it. It runs in one transaction and is idempotent (`IF NOT EXISTS`, constraints dropped then re-added). It adds the evidence versioning columns (`document_group_id` backfilled to the row id, `is_current` true, `supersedes_id`, `change_note`) with a unique `(document_group_id, version)` and a partial unique index on current rows, and the progress verification columns (`verified_physical_progress`, `verified_by_user_id`, `verified_at`, `verification_note`). It normalises `progress_updates.verification_status` (NULL, blank or unknown becomes `UNVERIFIED`; legacy `VERIFIED` rows get the reported value as the verified value) and adds NOT NULL, CHECK constraints and indexes. Take a database backup first. Rollback caveats: `alembic downgrade` drops the new columns, maps `REJECTED` to `UNVERIFIED`, and cannot restore the original legacy status strings or undo the backfill; superseded document versions remain as ordinary separate documents (no rows are deleted).
 2. If `SEED_SYNTHETIC_REFERENCE_DATA=true`, `seed_reference_data` runs. **Existing databases are changed by this step: it first renames legacy synthetic rows in place.** Earlier builds seeded Western-sounding names (for example `Kestrel District`, `Synthetic State Aranya`). States, districts and agencies that are `is_synthetic`, match by stable code (for example `SYN-AR-KES`, `SYN-IA-001`) and still carry the exact legacy name are renamed to the current Indian-style names; the constituency is matched by its exact legacy name (`Kestrel Synthetic Constituency`). Rows with any other name are left alone, the stable codes are not changed, and the rename step never creates or deletes rows. Then it creates any missing states, districts, one constituency and five agencies (idempotent). If the flag is not `true`, nothing is renamed or created.
 3. `seed_risk_config` always runs: it creates the `demo-v2` scoring config (and makes it active if it was missing), synthetic benchmarks and synthetic price-index values 2022-Q1 to 2026-Q4 (idempotent).
 
@@ -90,12 +91,16 @@ The mock implements role-aware permissions and scoping, serves synthetic fixture
 
 `python scripts/dev_test_users.py [--tickets]` creates Clerk test users (`+clerk_test` emails), assigns roles and scopes in the database, and writes short-lived session tokens to `/tmp/dev_tokens.json`. It requires `CLERK_SECRET_KEY`, `DEV_TEST_USER_PASSWORD` and database access, loads `backend/.env`, and looks up jurisdictions and agencies by the seeded names (for example `Panchgangapur District`, `Maharashtra`, `SYN-IA-001`), so the reference data must already be seeded. `--tickets` additionally writes Clerk sign-in tickets. Never use it against production.
 
+### Synthetic reseed (backup first)
+
+`scripts/reseed_synthetic_data.py` rebuilds the synthetic dataset. With no flags it is a dry run in a read-only transaction. `--apply --backup-dir <dir outside the repo>` backs up the affected tables to JSON, then reseeds; `--restore <backup-dir>` puts the backed-up rows back. A backup taken before migration 0008 restores correctly: the 0008 columns are filled with the migration's backfill values. Run it only against a database you intend to reset.
+
 ### Windows notes
 
 - Use PowerShell or Git Bash. `scripts/ui-preview.ps1` is PowerShell; `scripts/dev_local_postgres.sh` is a Linux/Debian helper (apt, `/root/pgdata`) for a throwaway local Postgres and will not run on Windows.
 - `scripts/dev_test_users.py` writes to `/tmp/dev_tokens.json`; on Windows adjust that path or use Git Bash.
 - Evidence uploads default to `<repo>/uploads/evidence` (git-ignored). Set `LOCAL_STORAGE_DIR` if the repo is in a synced folder such as OneDrive.
-- The Google Fonts links in `frontend/public/index.html` need network access; the UI falls back to system fonts offline.
+- Fonts are self-hosted under `frontend/public/fonts` (see `DEPLOY_PERF.md`), so the UI needs no network for fonts. The Hindi dictionary is a separate chunk fetched on first switch; offline, the UI stays in English.
 
 ### Tests
 
@@ -105,7 +110,7 @@ pytest -q tests/unit                 # no database needed (one lifecycle test sk
 pytest -q tests/integration          # needs PostgreSQL (TEST_DATABASE_URL or the local dev default)
 ```
 
-Last unit-suite run for this README (2026-12-07, Windows, Python 3.12, `cd backend && python -m pytest -q tests/unit`): **84 passed, 1 skipped** (the skip is the PostgreSQL-dependent lifecycle test). Integration and e2e suites were not run.
+Last unit-suite run for this README (2026-12-07, Windows, `cd backend && python -m pytest -q tests/unit`): **318 passed, 1 skipped** (the skip is the PostgreSQL-dependent lifecycle test). Integration and e2e suites were not run.
 
 See KNOWN_ISSUES.md for testing details.
 
@@ -130,3 +135,15 @@ No screenshots are committed yet. Capture these (use the UI preview mode under "
 | `13-admin-users.png` | Admin user access page | Platform Admin |
 | `14-hindi.png` | Any page in Hindi | Any |
 
+
+## Table containment check
+
+Every table, list and card grid must stay inside its cell whatever the data (long ids, hashes, URLs, Devanagari words, 200-character titles).
+`frontend/e2e/tablefuzz.mjs` enforces this: it opens each page per role and viewport, replaces every cell's text with a hostile string and reports
+spill, neighbour overlap, row growth over 3x, page-level horizontal scroll and pills that overflow their cell. Exit code 1 means defects.
+
+    cd frontend && npm i --no-save playwright-core     # once; set CHROME_PATH if Chrome is not in the default location
+    node e2e/tablefuzz.mjs --base http://localhost:3100                       # all roles, 5 viewports, 6 patterns (slow)
+    node e2e/tablefuzz.mjs --roles PLATFORM_ADMIN --routes /audit --vps 1366x650,390x844 --patterns id,deva   # one table
+
+Containment rules live at the end of `frontend/src/shared/ds.css` (`.table td` clip net, `.cell-id`, `.cell-text-2/3`, `.cell-chip`); add a `title` with the full value wherever a cell clips.

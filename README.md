@@ -19,28 +19,31 @@ An audit-triage workspace for public-works records in the style of MPLADS (Membe
 |---|---|
 | Clerk Google sign-in, awaiting-access gate, admin role/scope assignment | Built |
 | Project register, scoping, lifecycle, payments, progress updates | Built |
+| Evidence versioning (immutable versions, history); progress verification by a District Authority | Built (migration 0008 applies at next backend start) |
 | Workbook ingestion: validation preview, diff, versioned import | Built |
 | Risk engine, risk queue, project risk panel, print brief, CSV export | Built |
 | Dashboard, schematic district map | Built |
 | Investigations, evidence, AI brief, investigation report (JSON/PDF), audit verify | Built |
 | English and Hindi UI; dev-only UI preview with mock API | Built |
 | Real data connectors (e-SAKSHI, PFMS, official benchmarks and indices) | Planned, not started |
-| Evidence versioning; progress verification by an authority | Not built |
 | Formal accessibility conformance; production deployment, monitoring, rate limiting | Not claimed / not in repo |
 
 ## Features
 
 - **MP Office:** recommend works in scoped districts; follow their progress.
-- **District Authority:** feasibility review, sanction, agency assignment, status changes, payments; upload and import workbooks.
+- **District Authority:** feasibility review, sanction, agency assignment, status changes, payments; upload and import workbooks; **verify or reject progress** reported by agencies (permission `project.verify_progress`, District Authority only).
 - **Implementing Agency:** report physical progress on assigned works; upload evidence.
 - **District Auditor:** run risk analysis, work the risk queue, open investigations, record outcomes, generate the AI brief and reports.
 - **Platform Admin:** manage users, roles and scope; manage scoring configs, benchmarks and price indices; verify the audit chain.
 - **Ingestion:** `.xlsx`/`.csv` preview with row-level issues, SHA-256, and a new/updated/unchanged/conflicting/removed diff before confirm.
 - **Risk engine:** cost outlier, payment-vs-progress gap, duplicate scope, contractor concentration; coverage and data completeness reported separately.
 - **Dashboard and map:** role-scoped aggregates and a schematic (not geographic) district map.
-- **Evidence:** hashed uploads, byte-equality verify, audited download.
+- **Evidence:** hashed uploads, byte-equality verify, audited download; **versioning** (upload a new immutable version, current flag, version history, per-version download and verify).
+- **Progress verification:** agencies report progress as pending; a District Authority in scope verifies (optionally with a corrected figure) or rejects with a reason; only verified figures count as verified in the payment-vs-progress detector.
 - **Audit trail:** append-only, hash-chained, verifiable from the UI.
-- **UI:** English/Hindi, keyboard shortcuts, SWR caching, route-level code splitting.
+- **UI:** English/Hindi (Hindi loaded lazily on first switch), keyboard shortcuts, SWR caching, route-level code splitting, self-hosted fonts (no third-party font requests), scroll-to-top on navigation.
+- **Table containment:** shared clip rules keep long ids, hashes and Devanagari text inside their cells; `frontend/e2e/tablefuzz.mjs` fuzzes every page per role and viewport.
+- **Reseed tool:** `scripts/reseed_synthetic_data.py` rebuilds the synthetic dataset (dry run by default; `--apply` requires an off-repo backup dir; `--restore` undoes it).
 
 Step-by-step flows: [docs/guide/FLOWS.md](docs/guide/FLOWS.md).
 
@@ -85,8 +88,8 @@ A user with no role sees the awaiting-access screen until a Platform Admin assig
 | Role | Can see / do |
 |---|---|
 | `MP_OFFICE` | Recommends works and follows them in its districts; no payments or risk figures |
-| `DISTRICT_AUTHORITY` | Feasibility, sanction, agency assignment, status, payments, imports; read-only risk and investigations |
-| `IMPLEMENTING_AGENCY` | Only projects actively assigned to its agency; reports progress, uploads evidence |
+| `DISTRICT_AUTHORITY` | Feasibility, sanction, agency assignment, status, payments, imports; verifies or rejects agency-reported progress (Progress verification queue at `/verification`, plus the project Progress tab); read-only risk and investigations |
+| `IMPLEMENTING_AGENCY` | Only projects actively assigned to its agency; reports progress (pending until verified), uploads evidence and new evidence versions |
 | `DISTRICT_AUDITOR` | Runs risk analysis, investigates, records outcomes, AI brief, reports |
 | `PLATFORM_ADMIN` | Users and scoring config; project metadata only, no financials |
 
@@ -135,9 +138,11 @@ powershell -File scripts/ui-preview.ps1 -Port 3100
 Tests (from `backend/`; unit tests need no database):
 
 ```bash
-pytest -q tests/unit          # 84 passed, 1 skipped (2026-12-07, Windows, Python 3.12)
+pytest -q tests/unit          # 318 passed, 1 skipped (2026-12-07, Windows)
 pytest -q tests/integration   # needs PostgreSQL
 ```
+
+Migration `0008` (evidence versions, progress verification; also widens `alembic_version.version_num` to 64 characters) runs automatically at the next backend start via `alembic upgrade head`; see SETUP.md before starting against a database with data. Reseed backups taken before 0008 can still be restored: the missing columns are filled with the migration's backfill values.
 
 Startup seeding **changes existing databases** (legacy synthetic rows, including contractors, are renamed in place). Read [docs/guide/SETUP.md](docs/guide/SETUP.md) before enabling `SEED_SYNTHETIC_REFERENCE_DATA` on a database with data.
 
@@ -147,7 +152,7 @@ Startup seeding **changes existing databases** (legacy synthetic rows, including
 .
 ├── backend/
 │   ├── server.py, clerk_auth.py       entrypoint, Clerk verification
-│   ├── migrations/versions/           0001 to 0006
+│   ├── migrations/versions/           0001 to 0008
 │   ├── app/core/, app/shared/         config, db, auth, rbac, errors, enums
 │   ├── app/seed/                      synthetic reference data
 │   ├── app/features/                  auth, project_management, ingestion, risk_analysis,
@@ -167,7 +172,7 @@ Startup seeding **changes existing databases** (legacy synthetic rows, including
 
 ## Testing
 
-- Unit suite: 84 passed, 1 skipped on 2026-12-07 (the skip is the PostgreSQL-dependent lifecycle test).
+- Unit suite: 318 passed, 1 skipped on 2026-12-07 (the skip is the PostgreSQL-dependent lifecycle test).
 - Integration and live e2e suites were not run for this README; recorded results are historical. No frontend tests exist.
 - The AI-brief LLM call, S3 path and PDF rendering have not been verified by tests.
 
@@ -186,8 +191,10 @@ Commands: `cd backend && pytest -q tests/unit` and `pytest -q tests/integration`
 
 - Synthetic data only; thresholds, weights and bands are uncalibrated demo values.
 - Agency assignment is allowed from `RECOMMENDED` (feasibility and sanction not enforced first).
-- Agency-submitted progress stays `UNVERIFIED`; there is no verification workflow.
-- Evidence has no new-version flow; the district map is schematic, with four districts in the backend seed.
+- Progress verification decisions are final and single (no bulk verify, no un-verify); legacy and imported progress stays unverified until reported again. Old evidence versions keep their stored files.
+- Static help tables can grow tall on very long text; a narrow column may clip text without an ellipsis.
+- Clerk is in the initial bundle, which costs load time; the cold-load target of 1.6 s or less is not fully met.
+- The district map is schematic, with four districts in the backend seed.
 - Hindi is unreviewed; backend messages and PDFs are English only.
 - Accessibility is self-assessed; no assistive-technology test or certification.
 - AI brief has prompt-hardening and rate-limit gaps and its live path is untested.

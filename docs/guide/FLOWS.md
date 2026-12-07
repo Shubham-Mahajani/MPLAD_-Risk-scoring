@@ -81,14 +81,54 @@ The diagram shows the common paths only. In code, `ON_HOLD` and `CANCELLED` can 
 | Assign agency | `POST /projects/{id}/assignments` | DA | Active agency; an agency tied to a different district is rejected (422); the same agency cannot be re-assigned (409); reason required; not for `REJECTED`, `CANCELLED`, `COMPLETED`; ends the previous ACTIVE assignment; from `RECOMMENDED` or `SANCTIONED` the status becomes `AGENCY_ASSIGNED` |
 | Change status | `PATCH /projects/{id}/status` | DA | Allowed targets come from `allowed_transitions`: `AGENCY_ASSIGNED -> IN_PROGRESS`, `IN_PROGRESS -> COMPLETION_REPORTED`, `COMPLETION_REPORTED -> UNDER_VERIFICATION`, `UNDER_VERIFICATION -> COMPLETED or IN_PROGRESS`; any non-terminal status may go to `ON_HOLD` or `CANCELLED`; `ON_HOLD` may return to the status it came from (read from the audit trail) or go to `CANCELLED`. Reason required. Terminal: `COMPLETED`, `CANCELLED`, `REJECTED` |
 | Record payment | `POST /projects/{id}/payments` | DA | Project must have been sanctioned (statuses `SANCTIONED` through `ON_HOLD`, excluding `RECOMMENDED`, `UNDER_FEASIBILITY_REVIEW`, `REJECTED`, `CANCELLED`); contractor id must exist if given |
-| Report progress | `POST /projects/{id}/progress-updates` | IA only | Project must be assigned to the caller's agency; not in a terminal status; percentage 0 to 100; optional evidence id on the same project; stored as `UNVERIFIED` |
+| Report progress | `POST /projects/{id}/progress-updates` | IA only | Project must be assigned to the caller's agency; not in a terminal status; percentage 0 to 100; optional evidence id on the same project (a current, ACTIVE, non-case version); stored as `UNVERIFIED` |
+| Verify or reject progress | `POST /projects/{id}/progress-updates/{pid}/verify` | DA only | See "Progress verification" below |
 
 Cross-cutting behaviour:
 
 - Feasibility, sanction and status changes take a row lock and bump `version`. If the client sends `expected_version` on one of these and it is stale, the API returns 409 ("changed by someone else"). Agency assignment, payments and progress reports do not bump `version` and do not accept `expected_version` (payments and progress still take the row lock).
-- Each action writes an audit event: `PROJECT_FEASIBILITY_REVIEWED`, `PROJECT_SANCTION_DECIDED`, `PROJECT_AGENCY_ASSIGNED`, `PROJECT_STATUS_CHANGED`, `PROJECT_PAYMENT_RECORDED`, `PROJECT_PROGRESS_REPORTED`.
+- Each action writes an audit event: `PROJECT_FEASIBILITY_REVIEWED`, `PROJECT_SANCTION_DECIDED`, `PROJECT_AGENCY_ASSIGNED`, `PROJECT_STATUS_CHANGED`, `PROJECT_PAYMENT_RECORDED`, `PROJECT_PROGRESS_REPORTED`, `PROJECT_PROGRESS_VERIFIED`, `PROJECT_PROGRESS_REJECTED`.
 - As implemented, an agency can be assigned directly from `RECOMMENDED` (the code does not require feasibility or sanction first). That is a gap against the intended process and is listed under known limitations.
 - Workbook imports can create projects in any valid status, so the lifecycle above describes in-app actions, not imported history.
+
+#### Progress verification (District Authority)
+
+Implementing Agencies *report* physical progress; a District Authority inside the project's district scope *decides*. This is a human review of reported progress, not a finding about people. Permission: `project.verify_progress` (DA only).
+
+```mermaid
+stateDiagram-v2
+  [*] --> UNVERIFIED: IA reports progress
+  UNVERIFIED --> VERIFIED: DA verifies (reported or corrected value)
+  UNVERIFIED --> REJECTED: DA rejects (reason required)
+  VERIFIED --> [*]: decision is final
+  REJECTED --> [*]: IA may report again
+```
+
+```mermaid
+sequenceDiagram
+  participant IA as Implementing Agency
+  participant API as FastAPI
+  participant DA as District Authority
+  participant R as Risk engine
+  IA->>API: POST /projects/{id}/progress-updates
+  API-->>IA: 201, status UNVERIFIED
+  DA->>API: GET /progress-updates (queue, oldest first)
+  DA->>API: POST /projects/{id}/progress-updates/{pid}/verify {decision, value?, note?}
+  API->>API: lock project and update, check scope and state
+  API-->>DA: 200, VERIFIED or REJECTED (audited)
+  Note over API: projects.updated_at bumped, so the risk assessment shows as stale
+  DA->>R: (auditor re-runs analysis)
+  R->>R: payment-progress detector reads latest VERIFIED figure
+```
+
+Rules enforced in code (`project_management/verification.py`):
+
+- The project must be `ACTIVE` and not `COMPLETED`, `CANCELLED` or `REJECTED`, else `409 INVALID_STATE_TRANSITION`. A project outside the caller's district scope returns `404`. A progress update that is not on the path project returns `404`.
+- The update must be `UNVERIFIED`; an already decided update returns `409` (decisions are final; a new report supersedes it).
+- `REJECT` requires a non-empty `note` (`422`) and must not carry a verified value. `VERIFY` without a value verifies the reported value; `VERIFY` with a different value requires a `note` (`422`). Values are 0 to 100; notes up to 1000 characters.
+- A user cannot decide an update they submitted themselves (`403 FORBIDDEN`). Platform Admin, Auditor, MP Office and Implementing Agency get `403`.
+- Success stores `verification_status`, `verified_physical_progress` (null when rejected), `verified_by_user_id`, `verified_at`, `verification_note`, bumps `projects.updated_at` (no `version` bump) and writes `PROJECT_PROGRESS_VERIFIED` or `PROJECT_PROGRESS_REJECTED` with `{project_id, progress_id, reported, verified, note_present}`. Two simultaneous decisions give one `200` and one `409`.
+- The queue (`GET /progress-updates`) lists UNVERIFIED updates on projects that can still be decided, oldest first, with the reported value, the project's last verified value, age in days and the reporting agency. The dashboard `progress_verification.pending` count uses the same filter; `verified_30d` and `rejected_30d` count decisions in the last 30 days.
 
 ### 5d. Ingestion (workbook import)
 
@@ -176,9 +216,9 @@ Peer scoring uses Q1, median and Q3 (linear interpolation) and `threshold = Q3 +
 
 **Price-index adjustment** (tiers 2 and 3 only): each peer's unit cost is multiplied by `index(project period) / index(peer period)` using quarterly values (falling back to an annual value), preferring a category-specific series over an all-category one. Peers without an index value stay unadjusted and a caveat says how many. If no index covers the periods, no adjustment is applied and the caveat says so. Tier 1 rates are taken as in force for the project period and are not adjusted. If no tier qualifies, the detector is unavailable and lists the peer counts it found.
 
-#### Payment vs progress gap (`PAYMENT_PROGRESS_GAP`, 1.0.0, weight 30)
+#### Payment vs progress gap (`PAYMENT_PROGRESS_GAP`, 1.1.0, weight 30)
 
-`gap = (sum of payments / sanctioned_amount) - (latest reported physical progress / 100)`. The latest VERIFIED progress update is used if any exist, otherwise the latest unverified one (confidence LOW). Score = `clamp((gap - gap_tolerance) / (gap_full_score - gap_tolerance) * 100)`, so a gap up to 10 points scores 0 and a gap of 50 points or more scores 100. Unavailable if the sanctioned amount is missing or no progress has ever been reported ("not treated as 0% progress"). Confidence drops to LOW if progress is unverified or older than `stale_progress_days` before the latest payment. The caveat always notes that staged payments, advances and reporting lag can explain a gap.
+`gap = (sum of payments / sanctioned_amount) - (progress / 100)`. The progress figure is the latest update with status VERIFIED, using its `verified_physical_progress` (falling back to the reported value when that is null, as for imported rows); the explanation says whether the figure is verified or reported (unverified), and notes when an authority corrected the agency's figure. REJECTED updates are ignored entirely. If only unverified updates exist, the latest unverified one is used (confidence LOW, as before). If every update was rejected the detector is unavailable ("not treated as 0% progress"). The detector version moved from 1.0.0 to 1.1.0 because outputs changed. Score = `clamp((gap - gap_tolerance) / (gap_full_score - gap_tolerance) * 100)`, so a gap up to 10 points scores 0 and a gap of 50 points or more scores 100. Unavailable if the sanctioned amount is missing, no progress has ever been reported, or all of it was rejected ("not treated as 0% progress"). Confidence drops to LOW if progress is unverified or older than `stale_progress_days` before the latest payment. The caveat always notes that staged payments, advances and reporting lag can explain a gap.
 
 #### Duplicate scope (`DUPLICATE_SCOPE`, 1.0.0, weight 20)
 
@@ -229,7 +269,8 @@ Creating a config, benchmark or index is audited (`SCORING_CONFIG_CREATED`, `BEN
 | Investigations by status | Only for AUD and DA |
 | Total sanctioned | Sum of `sanctioned_amount` in scope |
 | Total paid | Sum of ACTIVE payments; only for roles with `project.view_payments` |
-| Average reported progress | Mean of the latest progress update per project; only for roles with `project.view_progress` |
+| Average reported progress | Mean of the latest non-rejected progress update per project; only for roles with `project.view_progress` |
+| Progress verification | `{pending, verified_30d, rejected_30d}` in scope; only for roles with `project.verify_progress` (DA) |
 | Recent activity | Last 10 audit events for the user's districts (district roles) or the user's own actions (others) |
 | Districts | Per district: project count, sanctioned amount, band mix |
 
@@ -269,7 +310,24 @@ stateDiagram-v2
 - **Upload** (`POST /evidence`, multipart): `document_type` plus `project_id` or `investigation_id` (attaching to an investigation requires `investigation.view`, so IA cannot). Allowed: PDF, PNG, JPG/JPEG, XLSX, CSV, TXT; limited by `MAX_UPLOAD_MB`; extension, declared content type and magic bytes must agree; text files must not contain NUL bytes.
 - **Hashing and storage.** SHA-256 of the raw bytes is stored. The file goes to local storage or S3 under an opaque key (`evidence/<id>/v1`); client filenames never reach the storage path. Text is extracted from TXT, CSV and PDF (first 30 pages, 20,000 characters) for the AI brief. If the database write fails the stored file is deleted.
 - **Reference-only** records are workbook document rows with no file; they have a hash of nothing and cannot be downloaded.
-- **Versions.** The table has a `version` column, but upload always creates version 1; there is no "upload a new version" flow yet.
+- **Versioning.** A logical document (a *group*, `document_group_id`) can have many immutable versions; each version is its own row with its own file, SHA-256, uploader and time. Exactly one version per group is `is_current`. Old versions are never edited or deleted and stay downloadable and verifiable.
+
+```mermaid
+sequenceDiagram
+  participant U as DA / IA / AUD
+  participant API as FastAPI
+  participant S as File storage
+  participant L as Ledger
+  U->>API: POST /evidence/{id}/versions (file, change_note?)
+  API->>API: visible? investigation open? type and size checks
+  API->>API: SHA-256 equal to current version? then 409
+  API->>S: store bytes under an opaque key
+  API->>API: lock current row, clear its is_current, insert v(n+1) current
+  API->>L: EVIDENCE_VERSION_UPLOADED
+  API-->>U: 201, new version
+```
+
+  `POST /evidence/{id}/versions` takes any version id of the document and always builds on the group's current version. It needs `evidence.upload` and visibility of the document (IA gets `404` on investigation-linked evidence); a `CLOSED` investigation returns `409`, and so does a file whose SHA-256 equals the current version. A reference-only current version (no file) can receive its first real file as the next version. `GET /evidence` lists current versions only (`include_history=true` returns all) with `version` and `version_count`; `GET /evidence/{id}/versions` returns the history newest first. Download and verify work on any version id and verify only marks that version. Progress updates and investigation references keep pointing at the exact version row used; the AI brief reads only current versions' extracted text. The audit event is `EVIDENCE_VERSION_UPLOADED` with `{group_id, from_version, to_version, sha256_prev, sha256_new, change_note}`.
 - **Verify** (`POST /evidence/{id}/verify`): recomputes the hash of the stored file and records `MATCH`, `MISMATCH` or `MISSING` with a timestamp; the response notes this is byte equality only and does not prove authenticity.
 - **Download** (`GET /evidence/{id}/download`): returns the file as an attachment with `X-Content-SHA256`, `nosniff` and `no-store`; audited.
 - Investigation-linked evidence is hidden from roles without `investigation.view` (IA).
@@ -292,7 +350,7 @@ stateDiagram-v2
 
 - **List** (`GET /audit-events`): filter by `action`, `entity_type`, `entity_id`; newest first. Scope: Platform Admin sees all; District Authority and District Auditor see events in their districts plus their own; every other role sees only its own actions.
 - **Verify** (`GET /audit-events/verify`, AUD, DA, ADM): walks the whole chain recomputing each hash and returns `valid`, `checked_events`, and the first broken event if any. The call itself is audited (`AUDIT_CHAIN_VERIFIED`).
-- **Events recorded** include sign-in and access changes, recommendations and every lifecycle action, ingestion preview/confirm and per-record changes, risk runs, config/benchmark/index creation, investigation actions, evidence upload/download/verify, AI brief generation, report exports and admin support views.
+- **Events recorded** include sign-in and access changes, recommendations and every lifecycle action, ingestion preview/confirm and per-record changes, risk runs, config/benchmark/index creation, investigation actions, evidence upload/new version/download/verify, progress reported/verified/rejected, AI brief generation, report exports and admin support views.
 - The Audit page shows the trail and the verify result. A valid chain is not proof against a full rewrite by a privileged database administrator.
 
 ### 5j. Language (English and Hindi)

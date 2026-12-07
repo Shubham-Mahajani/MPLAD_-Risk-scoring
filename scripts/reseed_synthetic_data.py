@@ -30,9 +30,12 @@ from dotenv import dotenv_values
 REPO = Path(__file__).resolve().parents[1]
 BACKEND = REPO / "backend"
 sys.path.insert(0, str(BACKEND))
-for _k, _v in dotenv_values(BACKEND / ".env").items():  # in-process only, never printed
-    if _v is not None:
-        os.environ.setdefault(_k, _v)
+# backend/.env is only read when DATABASE_URL is not already set: exporting DATABASE_URL (e.g. to a local Postgres)
+# guarantees the .env database credentials are never loaded into this process.
+if not os.environ.get("DATABASE_URL"):
+    for _k, _v in dotenv_values(BACKEND / ".env").items():  # in-process only, never printed
+        if _v is not None:
+            os.environ.setdefault(_k, _v)
 
 WORKBOOK = REPO / "sample_data" / "synthetic_mplads_workbook.xlsx"
 EXPECTED_PROJECTS = 57
