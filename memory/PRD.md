@@ -67,3 +67,4 @@ District Auditor, District Authority, Implementing Agency, MP Office, Platform A
 - startup.py: pg advisory lock around migrations + seeding (safe with multiple replicas).
 - Verified: /api/clerk/config enabled, /api/v1/openapi.json 200, auth/me + projects 200 with Clerk token, 401 without; CRA build clean.
 - Backlog: set FILE_STORAGE_BUCKET for persistent evidence uploads in production.
+- 2026-12-07: Evidence files now stored in Emergent object storage (EmergentStorage, backend EMERGENT, migration 0009); survive restarts/replicas. Storage errors -> 503 STORAGE_UNAVAILABLE. 2 legacy LOCAL rows have lost files (download 404).

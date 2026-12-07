@@ -5,6 +5,7 @@ from pathlib import Path
 import requests
 
 from app.core import config
+from app.core.errors import ApiError
 from app.shared.enums import StorageBackend
 
 
@@ -84,14 +85,20 @@ class EmergentStorage:
         return r
 
     def put(self, key: str, data: bytes) -> None:
-        r = self._request("PUT", key, data=data, timeout=120, headers={"Content-Type": "application/octet-stream"})
-        r.raise_for_status()
+        try:
+            r = self._request("PUT", key, data=data, timeout=120, headers={"Content-Type": "application/octet-stream"})
+            r.raise_for_status()
+        except requests.RequestException:
+            raise ApiError(503, "STORAGE_UNAVAILABLE", "File storage is temporarily unavailable. Please try again.")
 
     def get(self, key: str) -> bytes | None:
-        r = self._request("GET", key, timeout=60)
-        if r.status_code == 404:
-            return None
-        r.raise_for_status()
+        try:
+            r = self._request("GET", key, timeout=60)
+            if r.status_code == 404:
+                return None
+            r.raise_for_status()
+        except requests.RequestException:
+            raise ApiError(503, "STORAGE_UNAVAILABLE", "File storage is temporarily unavailable. Please try again.")
         return r.content
 
     def delete(self, key: str) -> None:

@@ -1,0 +1,30 @@
+{
+  "summary": "Backend test of Emergent object storage for evidence files against the live preview URL (shared Supabase DB). 9/9 tests passed. Upload (DISTRICT_AUDITOR) returns 201 with storage_backend EMERGENT and the right sha256. Download returns byte-identical content (sha256 matches, X-Content-SHA256 header correct). Verify gives MATCH. A v2 version upload is stored in EMERGENT, v2 downloads its new bytes, and v1 is still listed in /versions and downloads its original bytes. After `sudo supervisorctl restart backend`, both v1 and v2 still download with matching sha256. No copy exists on local disk, so the bytes really live in object storage. The evidence list with include_history returns mixed backends (EMERGENT, LOCAL, null/reference-only) without errors. Bad PDF magic bytes give 422 UNSUPPORTED_FILE_TYPE. Frontend not tested (optional, skipped).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/v1/evidence/{id}/download (legacy LOCAL rows)", "issue": "The 2 existing LOCAL rows (evd_e9b6c835..., evd_5f4ca93d...) list fine, but download returns 404 'The stored file is missing.' Their files were on pod-local disk and are already gone. This is the problem the feature fixes, not a regression, but those rows cannot be recovered. Consider marking them in the UI or asking users to re-upload."},
+      {"endpoint": "POST /api/v1/evidence (403 for PLATFORM_ADMIN)", "issue": "PLATFORM_ADMIN gets 403 on evidence view/upload. rbac.py only grants evidence.* to DA/IA/AUD. This looks intentional; noted only because the review request suggested admin first."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/e2e/test_evidence_emergent_storage.py", "/app/test_reports/pytest/emergent_storage.xml"],
+  "action_items": [
+    "Optional: when store.put() fails (network or object storage down), return a clean ApiError such as 503 STORAGE_UNAVAILABLE in the {error:{code,message}} envelope instead of letting requests.HTTPError bubble up as a 500",
+    "Optional: decide how to present the 2 legacy LOCAL evidence rows whose files are gone (download returns 404)"
+  ],
+  "critical_code_review_comments": [
+    "EmergentStorage._request retries every 404 with a forced /init (new storage key). A genuinely missing object therefore costs an extra init call plus a second request. Acceptable, but it hides the difference between 'stale key' and 'missing object'; consider retrying only on 401/403.",
+    "requests calls have no shared Session and no connection pooling, so each put/get opens a new TLS connection. Fine at the current scale.",
+    "_url() falls back to a hardcoded https://integrations.emergentagent.com when INTEGRATION_PROXY_URL is unset. That goes against the 'no hardcoded URLs' rule, though it is the documented default.",
+    "upload(): store.put happens before the DB insert and delete() is a no-op, so a failed DB commit leaves an orphaned object. This is documented and harmless.",
+    "The migration (0009) CHECK constraint is applied in the live DB: EMERGENT inserts succeeded."
+  ],
+  "updated_files": ["/app/backend/tests/e2e/test_evidence_emergent_storage.py"],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "not tested"},
+  "test_credentials": "From /tmp/dev_tokens.json via scripts/dev_test_users.py; used auditor.panchganga+clerk_test@example.com (DISTRICT_AUDITOR). admin has no evidence permission.",
+  "seed_data_creation": "Created TEST evidence in the shared DB (document_type 'TEST upload', filenames TEST_*). Each run adds one PDF with a v2 version and one auditor TXT. From this run: evd_3cbb055a472c49b7ba7e241534940e4d (v1), evd_9fec516300c74b728a4003c66381de2f (v2), plus a TEST_auditor.txt row; the first, mostly failed run also left one TEST_auditor.txt row. There is no evidence delete API, so these could not be cleaned up and remain in the DB along with their ledger entries.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: cd /app/backend && /root/.venv/bin/python -m pytest tests/e2e/test_evidence_emergent_storage.py -p no:xdist -o addopts='' -v. Then restart the backend and rerun with T1_AFTER_RESTART=1 -k after_restart (state is in /tmp/t1_emergent_evidence_state.json). The test strips DATABASE_URL/CLERK_SECRET_KEY, which tests/conftest.py overrides, before calling dev_test_users.py. Frontend evidence upload/download UI is still untested."
+}
