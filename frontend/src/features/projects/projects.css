@@ -87,7 +87,7 @@
 .proj-table tbody tr { height: 64px; }
 .proj-table tbody tr.proj-row { cursor: pointer; }
 .proj-table tbody tr.proj-row:focus-within { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
-.proj-table td.mono { white-space: nowrap; font-size: 12px; }
+.proj-table td.mono { white-space: nowrap; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .proj-ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .proj-table td .status-pill { white-space: nowrap; max-width: 100%; }
 .proj-col-amt, .proj-table th.right { font-variant-numeric: tabular-nums; }
@@ -197,3 +197,6 @@
 /* ROUND2: project tabs fit at phone width */
 @media (max-width: 480px) { [data-testid="project-tabs"] .tab, [data-testid="project-tabs"] [role="tab"] { padding-left: 10px; padding-right: 10px; } }
 @media (max-width: 640px) { .proj-title-link, .proj-clamp2 { max-height: none; } }
+
+/* TABLE-HARDEN: card mode (phones) - wrapped text cells are capped at ~3 lines */
+@media (max-width: 640px) { .proj-table td.proj-ellipsis, .proj-table td.proj-col-agency { max-height: 4.8em; overflow: hidden; overflow-wrap: anywhere; } }

@@ -456,3 +456,41 @@ abbr.money-compact { text-decoration: none; cursor: help; }
 .table-wrap::-webkit-scrollbar, .cbx-list::-webkit-scrollbar { height: 8px; width: 8px; }
 .table-wrap::-webkit-scrollbar-thumb, .cbx-list::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 55%, transparent); border-radius: 8px; }
 .table-wrap::-webkit-scrollbar-track { background: transparent; }
+
+/* Safeguard (all tables): a monospace/nowrap cell must never spill into its neighbour. In auto-layout tables the column simply
+   grows to fit; in fixed-layout tables (register, queue, audit...) a long unbroken value (internal ids, hashes, file names)
+   is clipped with an ellipsis. Put title="<full value>" on such cells so the full text stays reachable. */
+.table td.mono, .table td.nowrap, .table td[class*="col-id"], .table th.nowrap { overflow: hidden; text-overflow: ellipsis; }
+
+/* TABLE-HARDEN: universal containment net for every table cell (any data: long ids, hashes, URLs, Devanagari words, 200-char titles).
+   td/th never spill into a neighbour: content is clipped at the cell edge (full value should be in a title attr), and an auto-layout column
+   can never grow past 44rem. Cells that host popovers/menus are exempt so those can still open. Utilities below give nicer clipping. */
+.table td, .table th { min-width: 0; max-width: 44rem; overflow: hidden; text-overflow: ellipsis; }
+.table td:has(.popover, .menu, [role="menu"], [aria-haspopup], .cbx, .dropdown), .table th:has(.popover, .menu, [role="menu"], [aria-haspopup]) { overflow: visible; }
+.table td :focus-visible, .table th :focus-visible { outline-offset: -2px; }
+.table td .tag, .table td .badge, .table td .status-pill, .table td .pill, .table td .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* utilities (className only): .cell-id single-line id/hash/file/email; .cell-text-2 / .cell-text-3 wrapped text clamped to 2/3 lines */
+.cell-id { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.cell-text-2, .cell-text-3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; max-width: 100%; }
+.cell-text-2 { -webkit-line-clamp: 2; }
+.cell-text-3 { -webkit-line-clamp: 3; }
+.cell-chip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+/* mobile card mode: stacked values wrap instead of overflowing */
+@media (max-width: 760px) { .table-wrap.cards .table td { max-width: 100%; overflow-wrap: anywhere; } }
+.table td.mono { white-space: nowrap; overflow-wrap: normal; }
+
+/* TABLE-HARDEN (cards, lists, panels): text may always break and every box may shrink below its longest word, so nothing pushes a neighbour.
+   :where() keeps specificity at 0 so feature CSS that sets an explicit strategy (ellipsis, nowrap...) still wins. */
+main :where(p, li, span, strong, em, b, small, dt, dd, h1, h2, h3, h4, h5, legend, label, a, kbd, code, div, abbr):not(td *, th *) { min-width: 0; overflow-wrap: anywhere; }
+main .btn, main .badge, main .tag, main .chip, main .pill, main .status-pill, main .risk-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+main a.btn, main button.btn { white-space: normal; overflow-wrap: anywhere; }
+.table td.num, .table td.right.num { white-space: nowrap; overflow-wrap: normal; }
+.cell-text-2 { line-height: 1.45; max-height: 2.95em; }
+.cell-text-3 { line-height: 1.45; max-height: 4.4em; }
+/* TABLE-HARDEN (row-height caps): right-aligned (numeric/amount) cells stay on one line; pills and small note lines in cells are capped at ~2 lines */
+.table td.right { white-space: nowrap; overflow-wrap: normal; }
+.table td .tag, .table td .badge, .table td .status-pill { max-height: calc(2.6em + 10px); }
+.table td div.small, .table td div.muted { max-height: 2.95em; overflow: hidden; overflow-wrap: anywhere; }
+.proj-table td .proj-unassigned { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* TABLE-HARDEN: compact money and timestamps inside KPI tiles / facts / feeds never exceed their box */
+main abbr.money-compact, main time.when { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }

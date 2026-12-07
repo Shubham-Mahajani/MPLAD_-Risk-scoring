@@ -32,6 +32,7 @@ const thinSummary = {
 };
 const pendingUsersSrc = { kind: "users", pick: (rows) => rows.filter((u) => !u.role && u.is_active !== false).length };
 const activeAdminsSrc = { kind: "users", pick: (rows) => rows.filter((u) => u.role === "PLATFORM_ADMIN" && u.is_active !== false).length };
+const verifySrc = { kind: "summary", pick: (d) => (typeof d.progress_verification?.pending === "number" ? d.progress_verification.pending : null) };
 const plural = (n, one, many) => (n === 1 ? one : many);
 
 export const ATTENTION = {
@@ -44,6 +45,8 @@ export const ATTENTION = {
       text: (n) => `${plural(n, "project has", "projects have")} too little data to assess (unavailable, not low risk)`, link: "/risk-queue?band=NOT_ASSESSED", cta: "See data gaps" },
   ],
   DISTRICT_AUTHORITY: [
+    { key: "pverify", icon: ClipboardCheck, tone: "warn", src: verifySrc, text: (n) => `${plural(n, "progress update is", "progress updates are")} awaiting your verification`, link: "/verification", cta: "Open verification queue",
+      tx: { text: (n) => (n === 1 ? ["verify.home.one", "progress update is awaiting your verification"] : ["verify.home.many", "progress updates are awaiting your verification"]), cta: ["verify.home.cta", "Open verification queue"] } },
     { key: "rec", icon: ClipboardCheck, tone: "warn", src: statusSummary("RECOMMENDED"), text: (n) => `${plural(n, "work is", "works are")} waiting for a feasibility review`, link: "/projects?project_status=RECOMMENDED", cta: "Review recommended works" },
     { key: "feas", icon: ShieldCheck, tone: "warn", src: statusSummary("UNDER_FEASIBILITY_REVIEW"), text: (n) => `${plural(n, "work is", "works are")} waiting for a sanction decision`, link: "/projects?project_status=UNDER_FEASIBILITY_REVIEW", cta: "Decide on sanction" },
     { key: "sanc", icon: Building2, tone: "info", src: statusSummary("SANCTIONED"), text: (n) => `sanctioned ${plural(n, "work has", "works have")} no implementing agency yet`, link: "/projects?project_status=SANCTIONED", cta: "Assign an agency" },
@@ -78,6 +81,8 @@ export const ATTENTION_HI = {
       text: (n) => `${plural(n, "परियोजना में", "परियोजनाओं में")} मूल्यांकन के लिए पर्याप्त डेटा नहीं है (अनुपलब्ध, कम जोखिम नहीं)`, link: "/risk-queue?band=NOT_ASSESSED", cta: "डेटा अंतराल देखें" },
   ],
   DISTRICT_AUTHORITY: [
+    { key: "pverify", icon: ClipboardCheck, tone: "warn", src: verifySrc, text: (n) => `${plural(n, "progress update is", "progress updates are")} awaiting your verification`, link: "/verification", cta: "Open verification queue",
+      tx: { text: (n) => (n === 1 ? ["verify.home.one", "progress update is awaiting your verification"] : ["verify.home.many", "progress updates are awaiting your verification"]), cta: ["verify.home.cta", "Open verification queue"] } },
     { key: "rec", icon: ClipboardCheck, tone: "warn", src: statusSummary("RECOMMENDED"), text: (n) => `${plural(n, "कार्य", "कार्य")} व्यवहार्यता समीक्षा की प्रतीक्षा में ${plural(n, "है", "हैं")}`, link: "/projects?project_status=RECOMMENDED", cta: "अनुशंसित कार्य देखें" },
     { key: "feas", icon: ShieldCheck, tone: "warn", src: statusSummary("UNDER_FEASIBILITY_REVIEW"), text: (n) => `${plural(n, "कार्य", "कार्य")} स्वीकृति निर्णय की प्रतीक्षा में ${plural(n, "है", "हैं")}`, link: "/projects?project_status=UNDER_FEASIBILITY_REVIEW", cta: "स्वीकृति पर निर्णय लें" },
     { key: "sanc", icon: Building2, tone: "info", src: statusSummary("SANCTIONED"), text: (n) => `स्वीकृत ${plural(n, "कार्य में", "कार्यों में")} अभी कार्यदायी एजेंसी नियुक्त नहीं है`, link: "/projects?project_status=SANCTIONED", cta: "एजेंसी नियुक्त करें" },
@@ -103,6 +108,8 @@ export const ATTENTION_HI = {
 };
 
 export const TASKS = [
+  { id: "verify", perm: ["project.verify_progress"], icon: ClipboardCheck, title: "Verify reported progress", does: "Review progress that agencies reported and confirm, correct or reject it.", steps: "About 2 steps", to: "/verification",
+    tx: { title: ["verify.task.title", "Verify reported progress"], does: ["verify.task.does", "Review progress that agencies reported and confirm, correct or reject it."], steps: ["verify.task.steps", "About 2 steps"] } },
   { id: "queue", perm: ["risk.view"], icon: ListOrdered, title: "Review risk queue", does: "Work through risk signals, highest first, and note what you verified.", steps: "About 3 steps", to: "/risk-queue" },
   { id: "projects", perm: ["project.view"], icon: FolderKanban, title: "Browse projects", does: "Search and filter works in your scope and open any record.", steps: "1 step", to: "/projects" },
   { id: "upload", perm: ["ingestion.upload"], icon: FileSpreadsheet, title: "Upload a workbook", does: "Preview a project workbook, check the differences, then confirm the import.", steps: "About 4 steps", to: "/ingestion" },
@@ -114,6 +121,8 @@ export const TASKS = [
 ];
 
 export const TASKS_HI = [
+  { id: "verify", perm: ["project.verify_progress"], icon: ClipboardCheck, title: "Verify reported progress", does: "Review progress that agencies reported and confirm, correct or reject it.", steps: "About 2 steps", to: "/verification",
+    tx: { title: ["verify.task.title", "Verify reported progress"], does: ["verify.task.does", "Review progress that agencies reported and confirm, correct or reject it."], steps: ["verify.task.steps", "About 2 steps"] } },
   { id: "queue", perm: ["risk.view"], icon: ListOrdered, title: "जोखिम कतार की समीक्षा करें", does: "सबसे उच्च प्राथमिकता वाले जोखिम संकेतों को क्रम से जाँचें और सत्यापन दर्ज करें।", steps: "लगभग 3 चरण", to: "/risk-queue" },
   { id: "projects", perm: ["project.view"], icon: FolderKanban, title: "परियोजनाएँ देखें", does: "अपने दायरे के कार्य खोजें, फ़िल्टर करें और कोई भी रिकॉर्ड खोलें।", steps: "1 चरण", to: "/projects" },
   { id: "upload", perm: ["ingestion.upload"], icon: FileSpreadsheet, title: "कार्यपुस्तिका अपलोड करें", does: "परियोजना कार्यपुस्तिका का पूर्वावलोकन देखें, अंतर जाँचें और आयात की पुष्टि करें।", steps: "लगभग 4 चरण", to: "/ingestion" },

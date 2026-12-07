@@ -31,12 +31,12 @@ function EntityCell({ type, id, lang }) {
   const href = id && ENTITY_LINKS[type]?.(id);
   const typeLabel = lang === "hi" ? (ENTITY_HI[String(type || "").toLowerCase()] || humanize(type || "")) : humanize(type || "");
   return (
-    <>
+    <span className="cell-text-2" title={id || undefined}>
       <span className="small">{typeLabel}</span>{" "}
       {id && (href
         ? <Link className="mono small" to={href} onClick={(e) => e.stopPropagation()}>{id}</Link>
         : <span className="mono small muted">{id}</span>)}
-    </>
+    </span>
   );
 }
 
@@ -122,8 +122,8 @@ export default function AuditPage() {
                         </button>
                       </td>
                       <td className="right num">{e.sequence}</td>
-                      <td>{formatDateTime(e.occurred_at)}</td>
-                      <td>{e.actor_email || (e.actor_user_id ? <span className="mono small">{e.actor_user_id}</span> : <span className="muted">{t("audSystemActor")}</span>)}</td>
+                      <td><span className="cell-text-2">{formatDateTime(e.occurred_at)}</span></td>
+                      <td><span className="cell-text-2" title={e.actor_email || e.actor_user_id || undefined}>{e.actor_email || (e.actor_user_id ? <span className="mono small">{e.actor_user_id}</span> : <span className="muted">{t("audSystemActor")}</span>)}</span></td>
                       <td><span className="audit-action">{auditActionLabel(e.action, lang)}</span><span className="mono audit-action-raw">{e.action}</span></td>
                       <td><EntityCell type={e.entity_type} id={e.entity_id} lang={lang} /></td>
                       <td className="mono small hash" title={e.event_hash}>{e.event_hash.slice(0, 16)}…</td>

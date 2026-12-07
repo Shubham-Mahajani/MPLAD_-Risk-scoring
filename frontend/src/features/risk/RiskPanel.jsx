@@ -102,7 +102,8 @@ function Facts({ project }) {
   const paid = project.payments ? project.payments.filter((p) => p.record_status !== "WITHDRAWN").reduce((s, p) => s + (Number(p.amount) || 0), 0) : null;
   const prog = project.progress_updates?.length ? project.progress_updates[project.progress_updates.length - 1] : null;
   const verKey = prog?.verification_status ? `pill${String(prog.verification_status).toUpperCase()}` : null;
-  const verLabel = verKey && t(verKey) !== verKey ? t(verKey) : String(prog?.verification_status || "").toLowerCase();
+  const VER_FB = { UNVERIFIED: "unverified", VERIFIED: "verified", REJECTED: "rejected" };
+  const verLabel = verKey && t(verKey) !== verKey ? t(verKey) : (VER_FB[String(prog?.verification_status || "").toUpperCase()] || String(prog?.verification_status || "").toLowerCase());
   const items = [
     [t("projFactSanctioned"), project.sanctioned_amount != null ? formatINRFull(project.sanctioned_amount) : t("commonNotAvailable")],
     [t("projFactQuantity"), project.quantity ? `${project.quantity} ${project.unit_of_measure || ""}` : t("commonNotAvailable")],

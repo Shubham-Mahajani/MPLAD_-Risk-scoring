@@ -106,7 +106,7 @@ function DistrictTable({ rows, selectedId, onSelect }) {
               <td className="right num">{r.hasBands ? r.hc : "-"}</td>
               <td className="right num">{r.hasBands ? `${r.bands.LOW} / ${r.bands.MEDIUM} / ${r.bands.HIGH} / ${r.bands.CRITICAL}` : "-"}</td>
               <td className="right num">{pct(r.coverage, lang)}</td>
-              <td>{!r.hasBands ? t("mapTableNoRole") : r.smallN ? t("mapTableSmallSample") : ""}</td>
+              <td><span className="cell-text-2">{!r.hasBands ? t("mapTableNoRole") : r.smallN ? t("mapTableSmallSample") : ""}</span></td>
             </tr>
           ))}
         </tbody>

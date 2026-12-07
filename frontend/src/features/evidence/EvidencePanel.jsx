@@ -1,34 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
-import { Download, ShieldCheck, Upload } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Download, History, ShieldCheck, Upload } from "lucide-react";
 import { errorMessage, useApi } from "../../shared/api";
 import { invalidate, useFetch } from "../../shared/hooks";
 import { ErrorNote, Spinner, Tag, formatDateTime } from "../../shared/ui";
 import { useCan } from "../../app/MeContext";
-import "./evidence.css";
+import { useTx } from "../../shared/tx";
+import { ACCEPT, VersionChip, saveBlob } from "./versionUtils";
+import UploadVersionModal from "./UploadVersionModal";
+import VersionHistoryDrawer from "./VersionHistoryDrawer";
+
+export { saveBlob };
 
 const VERIFY_TONE = { MATCH: "ok", MISMATCH: "crit", MISSING: "warn" };
-const ACCEPT = ".pdf,.png,.jpg,.jpeg,.xlsx,.csv,.txt";
-
-export async function saveBlob(api, url, fallbackName, params) {
-  let r;
-  try {
-    r = await api.get(url, { responseType: "blob", params });
-  } catch (err) {
-    const data = err?.response?.data;
-    if (data instanceof Blob) {
-      try { err.response.data = JSON.parse(await data.text()); } catch { /* keep original */ }
-    }
-    throw err;
-  }
-  const cd = r.headers["content-disposition"] || "";
-  const name = decodeURIComponent((cd.match(/filename\*=UTF-8''([^;]+)/) || cd.match(/filename="([^"]+)"/) || [])[1] || fallbackName);
-  const href = URL.createObjectURL(r.data);
-  const a = document.createElement("a");
-  a.href = href;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(href), 1000);
-}
 
 function UploadForm({ projectId, investigationId, onDone }) {
   const api = useApi();
@@ -72,10 +55,14 @@ function UploadForm({ projectId, investigationId, onDone }) {
   );
 }
 
-function EvidenceRow({ e, onVerify, onDownload, canVerify, busy }) {
+function EvidenceRow({ e, onVerify, onDownload, onUploadVersion, onHistory, canVerify, canUpload, canHistory, busy }) {
+  const tx = useTx();
   return (
     <tr data-testid={`evidence-row-${e.id}`}>
-      <td><strong>{e.original_filename}</strong><div className="small muted">{e.document_type} · {formatDateTime(e.uploaded_at)}</div>
+      <td><strong>{e.original_filename}</strong>
+        <div className="ev-vline"><VersionChip version={e.version} current={e.is_current !== false} count={e.version_count} testId={`evidence-version-chip-${e.id}`} /></div>
+        <div className="small muted">{e.document_type} · {formatDateTime(e.uploaded_at)}</div>
+        {e.change_note && <div className="small muted ev-wrap" data-testid={`evidence-change-note-${e.id}`}>{tx("evidence.version.noteLabel", "Change note")}: {e.change_note}</div>}
         {e.investigation_id && <Tag tone="info">Case evidence</Tag>}</td>
       <td>{e.has_file ? <Tag tone="ok" testId={`evidence-stored-${e.id}`}>File stored</Tag> : <Tag tone="warn" testId={`evidence-reference-${e.id}`}>Reference only</Tag>}</td>
       <td className="ev-fp" title={e.sha256 || undefined} data-testid={`evidence-sha-${e.id}`}>{e.sha256 || <span className="muted">No fingerprint</span>}</td>
@@ -83,6 +70,8 @@ function EvidenceRow({ e, onVerify, onDownload, canVerify, busy }) {
       <td><div className="ev-actions">
         {e.has_file && <button className="btn btn-ghost" onClick={() => onDownload(e)} data-testid={`evidence-download-${e.id}`}><Download size={12} /> Download</button>}
         {canVerify && <button className="btn btn-ghost" disabled={busy === e.id} onClick={() => onVerify(e)} data-testid={`evidence-verify-${e.id}`}><ShieldCheck size={12} /> {busy === e.id ? "Checking…" : "Verify hash"}</button>}
+        {canUpload && <button className="btn btn-ghost" onClick={(ev) => onUploadVersion(e, ev.currentTarget)} data-testid={`evidence-new-version-${e.id}`}><Upload size={12} /> {tx("evidence.version.upload", "Upload new version")}</button>}
+        {canHistory && <button className="btn btn-ghost" onClick={(ev) => onHistory(e, ev.currentTarget)} data-testid={`evidence-history-${e.id}`}><History size={12} /> {tx("evidence.version.history", "Version history")}</button>}
       </div></td>
     </tr>
   );
@@ -94,6 +83,11 @@ export default function EvidencePanel({ projectId, investigationId, onChange }) 
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
   const [result, setResult] = useState(null);
+  const [upDoc, setUpDoc] = useState(null);
+  const [histDoc, setHistDoc] = useState(null);
+  const triggerRef = useRef(null);
+  const openUpload = (e, el) => { triggerRef.current = el; setUpDoc(e); };
+  const openHistory = (e, el) => { triggerRef.current = el; setHistDoc(e); };
 
   // Through the shared SWR cache: deduped, no double request, and mutations refresh via invalidate("/evidence").
   const params = { page_size: 100 };
@@ -128,9 +122,12 @@ export default function EvidencePanel({ projectId, investigationId, onChange }) 
       {!items ? (error ? null : <Spinner />) : items.length === 0 ? <p className="muted small" data-testid="evidence-empty">No evidence recorded yet.</p> : (
         <div className="table-wrap"><table className="table compact" data-testid="evidence-table">
           <thead><tr><th>Document</th><th>Status</th><th>SHA-256</th><th>Integrity</th><th /></tr></thead>
-          <tbody>{items.map((e) => <EvidenceRow key={e.id} e={e} onVerify={verify} onDownload={download} canVerify={can("evidence.verify") && e.has_file} busy={busy} />)}</tbody>
+          <tbody>{items.map((e) => <EvidenceRow key={e.id} e={e} onVerify={verify} onDownload={download} onUploadVersion={openUpload} onHistory={openHistory} canVerify={can("evidence.verify") && e.has_file}
+            canUpload={can("evidence.upload") && (!e.investigation_id || can("investigation.view"))} canHistory={can("evidence.view")} busy={busy} />)}</tbody>
         </table></div>
       )}
+      <UploadVersionModal open={Boolean(upDoc)} doc={upDoc} returnFocusRef={triggerRef} onClose={() => setUpDoc(null)} onDone={() => onChange?.()} />
+      <VersionHistoryDrawer open={Boolean(histDoc)} doc={histDoc} returnFocusRef={triggerRef} onClose={() => setHistDoc(null)} />
       {can("evidence.upload") && (projectId || investigationId) && <UploadForm projectId={projectId} investigationId={investigationId} onDone={refresh} />}
     </div>
   );

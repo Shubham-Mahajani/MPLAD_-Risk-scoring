@@ -1,12 +1,14 @@
-/* Printable case brief. On screen the block is hidden; in print the app is hidden and only the brief shows. */
+/* Printable case brief. On screen the block is hidden; while the brief is printing (html.printing-brief, set by PrintBrief just
+   before window.print()) the app is hidden and only the brief shows. Scoping to that class keeps every OTHER print (Help page,
+   Ctrl+P on any screen) printing the normal page instead of a blank one. */
 .print-only { display: none; }
 
 @page { size: A4; margin: 14mm; }
 
 @media print {
-  body > *:not(.print-only) { display: none !important; }
-  html, body { background: #fff !important; }
-  .print-only { display: block; color: #000; background: #fff; font: 10.5pt/1.45 var(--sans, Arial, sans-serif); }
+  html.printing-brief body > *:not(.print-only) { display: none !important; }
+  html.printing-brief, html.printing-brief body { background: #fff !important; }
+  html.printing-brief .print-only { display: block; color: #000; background: #fff; font: 10.5pt/1.45 var(--sans, Arial, sans-serif); }
   .print-only * { color: #000; background: transparent; box-shadow: none; }
   .print-only h1, .print-only h2, .print-only h3 { font-family: var(--serif, Georgia, serif); break-after: avoid; page-break-after: avoid; }
   .pb-banner { border: 2pt solid #000; padding: 4pt 8pt; margin: 0 0 10pt; font-size: 9.5pt; }

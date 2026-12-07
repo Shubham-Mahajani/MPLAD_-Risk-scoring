@@ -24,7 +24,7 @@ const ProjectRow = memo(function ProjectRow({ p, restricted, onPrefetch, onOpen,
   const agencyFull = p.implementing_agency_name;
   return (
     <tr className="proj-row" data-testid={`project-row-${p.source_project_id}`} onClick={(e) => { if (!e.target.closest("a, button, abbr")) onOpen(p.id); }}>
-      <td className="mono small proj-col-id">{p.source_project_id}</td>
+      <td className="mono small proj-col-id" title={p.source_project_id}>{p.source_project_id}</td>
       <td className="proj-title-cell">
         <Link to={`/projects/${p.id}`} className="row-link proj-title-link" title={p.title} onMouseEnter={() => onPrefetch(p.id)} onFocus={() => onPrefetch(p.id)} data-testid={`project-link-${p.source_project_id}`}>{p.title}</Link>
         {p.category && <span className="proj-title-sub">{p.category}</span>}

@@ -182,7 +182,7 @@ export default function RiskQueuePage() {
     } finally { setRunning(false); }
   };
 
-  if (!canView && !canRun) return <div className="page"><Empty title={t("rqForbiddenTitle")} testId="risk-forbidden" /></div>;
+  if (!canView && !canRun) return <div className="page rq-page"><Empty title={t("rqForbiddenTitle")} testId="risk-forbidden" /></div>;
 
   const rows = result ? result.data.filter((it) => !signal || it.triggered_signals.includes(signal)) : [];
   const setBand = (b) => { setF({ band: b }); setOpen(null); };
@@ -190,7 +190,7 @@ export default function RiskQueuePage() {
   const emptyNoFilter = result && result.meta.total === 0 && !band && !districtId;
 
   return (
-    <div className="page" data-testid="risk-queue-page">
+    <div className="page rq-page" data-testid="risk-queue-page">
       <PageHeader kicker={t("rqHeaderKicker")} title={t("rqHeaderTitle")}>
         {canView && can("report.export") && <ExportQueueButton riskBand={band} districtId={districtId} />}
         {can("risk.view_config") && (
@@ -236,6 +236,7 @@ export default function RiskQueuePage() {
               {(p) => <Select {...p} value={band} onChange={(e) => setBand(e.target.value)} data-testid="queue-band-filter"
                 placeholder={t("rqAllPriorities")} options={BANDS.map((b) => ({ value: b, label: labelRiskBand(b, lang) }))} />}
             </FormField>
+            {districts.length === 0 && jur.data == null && !jur.error && (canView || canCfg) && <div className="rq-filter-ph" aria-hidden="true" />}
             {districts.length > 0 && (
               <FormField label={t("projDistrictFilter")}>
                 {(p) => <Select {...p} value={districtId} onChange={(e) => { setF({ district_id: e.target.value }); setOpen(null); }} data-testid="queue-district-filter"

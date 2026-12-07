@@ -112,8 +112,8 @@ export function StatusHistory({ rows }) {
       <div className="table-wrap"><table className="table compact" data-testid="status-history-table">
         <thead><tr><th>When</th><th>From</th><th>To</th><th>Reason</th></tr></thead>
         <tbody>{rows.map((h) => (
-          <tr key={h.id}><td className="small">{formatDateTime(h.changed_at)}</td><td>{h.from_status ? humanize(h.from_status) : "—"}</td>
-            <td><Tag tone={invStatusTone(h.to_status)}>{humanize(h.to_status)}</Tag></td><td className="small">{h.reason}</td></tr>
+          <tr key={h.id}><td className="small"><span className="cell-text-2">{formatDateTime(h.changed_at)}</span></td><td><span className="cell-text-2">{h.from_status ? humanize(h.from_status) : "—"}</span></td>
+            <td><Tag tone={invStatusTone(h.to_status)}>{humanize(h.to_status)}</Tag></td><td className="small"><span className="cell-text-3" title={h.reason || undefined}>{h.reason}</span></td></tr>
         ))}</tbody>
       </table></div>
     </section>

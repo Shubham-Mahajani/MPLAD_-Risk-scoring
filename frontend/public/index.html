@@ -11,16 +11,40 @@
     <link rel="apple-touch-icon" sizes="180x180" href="%PUBLIC_URL%/apple-touch-icon.png" />
     <link rel="manifest" href="%PUBLIC_URL%/manifest.json" />
     <meta name="description" content="MPLADS Risk Intelligence — audit-triage workspace (synthetic data)." />
-    <link rel="dns-prefetch" href="https://fonts.gstatic.com" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=JetBrains+Mono:wght@400;500&display=swap" />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=JetBrains+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'" />
-    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=JetBrains+Mono:wght@400;500&display=swap" /></noscript>
+    <meta name="color-scheme" content="light" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="%PUBLIC_URL%/fonts/public-sans-normal-latin.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="%PUBLIC_URL%/fonts/lora-normal-latin.woff2" />
+    <style>
+      html,body{background:#fbf1e6}
+      /* pre-React boot shell: painted from the HTML alone (FCP before the JS bundle runs); React replaces #root content on first render. Dimensions mirror the real shell. */
+      #boot{min-height:100vh;display:flex;flex-direction:column}
+      #boot .b-rib{height:4px;background:linear-gradient(90deg,#e08a2c 0 33.33%,#fff 33.33% 66.66%,#2f7a46 66.66% 100%)}
+      #boot .b-ban{height:34px;background:#fff6dc}
+      #boot .b-body{flex:1;display:grid;grid-template-columns:256px minmax(0,1fr)}
+      #boot .b-side{background:#3a1d17;padding:20px 22px}
+      #boot .b-main{padding:32px 40px}
+      #boot .b-bar{height:14px;border-radius:7px;background:#efdcc6;margin-bottom:16px;width:60%}
+      #boot .b-bar.s{width:30%}
+      #boot .b-card{height:120px;border-radius:14px;background:#fff;border:1px solid #e6d3c0;margin-top:24px}
+      @media (max-width:1023.98px){#boot .b-body{grid-template-columns:minmax(0,1fr)}#boot .b-side{display:none}#boot .b-main{padding:20px}}
+      html.no-boot #boot{display:none}
+      @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400 500; font-display: swap; src: url(%PUBLIC_URL%/fonts/jetbrains-mono-normal-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+      @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400 500; font-display: swap; src: url(%PUBLIC_URL%/fonts/jetbrains-mono-normal-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+      @font-face { font-family: 'Lora'; font-style: italic; font-weight: 500; font-display: swap; src: url(%PUBLIC_URL%/fonts/lora-italic-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+      @font-face { font-family: 'Lora'; font-style: italic; font-weight: 500; font-display: swap; src: url(%PUBLIC_URL%/fonts/lora-italic-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+      @font-face { font-family: 'Lora'; font-style: normal; font-weight: 500 700; font-display: swap; src: url(%PUBLIC_URL%/fonts/lora-normal-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+      @font-face { font-family: 'Lora'; font-style: normal; font-weight: 500 700; font-display: swap; src: url(%PUBLIC_URL%/fonts/lora-normal-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+      @font-face { font-family: 'Public Sans'; font-style: normal; font-weight: 400 700; font-display: swap; src: url(%PUBLIC_URL%/fonts/public-sans-normal-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+      @font-face { font-family: 'Public Sans'; font-style: normal; font-weight: 400 700; font-display: swap; src: url(%PUBLIC_URL%/fonts/public-sans-normal-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+      @font-face{font-family:'Public Sans Fallback';src:local(Arial),local(ArialMT);size-adjust:104.34%;ascent-override:91.04%;descent-override:22.04%;line-gap-override:0%}
+      @font-face{font-family:'Lora Fallback';src:local(Georgia);size-adjust:105.06%;ascent-override:96.13%;descent-override:25.7%;line-gap-override:0%}
+      @font-face{font-family:'JetBrains Mono Fallback';src:local('Courier New'),local(CourierNewPSMT);size-adjust:100%;ascent-override:102%;descent-override:30%;line-gap-override:0%}
+    </style>
+    <script>if(/^\/sign-(in|up)(\/|$)/.test(location.pathname))document.documentElement.className="no-boot"</script>
     <title>MPLADS Risk Intelligence</title>
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
-    <div id="root"></div>
+    <div id="root"><div id="boot" aria-hidden="true"><div class="b-rib"></div><div class="b-ban"></div><div class="b-body"><div class="b-side"><svg width="40" height="40" viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="#8f3a2c"/><circle cx="20" cy="20" r="8" fill="#fbf1e6"/></svg></div><div class="b-main"><div class="b-bar"></div><div class="b-bar s"></div><div class="b-card"></div></div></div></div></div>
   </body>
 </html>

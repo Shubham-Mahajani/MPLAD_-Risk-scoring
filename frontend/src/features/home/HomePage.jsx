@@ -4,6 +4,7 @@ import { ArrowRight, CheckCircle2, Clock, Compass, Info, Keyboard, RefreshCw, Sh
 import { useFetch } from "../../shared/hooks";
 import { useCan, useMe } from "../../app/MeContext";
 import { useLang } from "../../app/lang";
+import { useTx } from "../../shared/tx";
 import { labelRole } from "../../shared/constants";
 import { Skeleton } from "../../shared/ui";
 import { getHomeConfig } from "./homeConfig";
@@ -47,6 +48,7 @@ function resolve(src, res) {
 
 function AttentionItem({ item }) {
   const { t } = useLang();
+  const tx = useTx();
   const [path, params] = endpointFor(item.src);
   const res = useFetch(path, params);
   const Icon = item.icon;
@@ -60,7 +62,7 @@ function AttentionItem({ item }) {
   if (value === undefined) body = <Skeleton height={20} width="70%" />;
   else if (failed) body = <span>{t("homeAttentionUnavailable")}</span>;
   else if (isConfig) body = <span>{t("homeAttentionActiveConfig")} <strong className="home-num">{String(value)}</strong></span>;
-  else body = <span><strong className="home-num">{value}</strong> {item.text(value)}</span>;
+  else body = <span><strong className="home-num">{value}</strong> {item.tx ? tx(...item.tx.text(value)) : item.text(value)}</span>;
 
   return (
     <li className={`home-att tone-${tone}`} data-testid={`home-attention-${item.key}`}>
@@ -69,7 +71,7 @@ function AttentionItem({ item }) {
       {failed ? (
         <button type="button" className="btn btn-ghost btn-sm btn-equal" onClick={res.reload}><RefreshCw size={14} aria-hidden="true" /> {t("commonRetry")}</button>
       ) : value !== undefined && !zero ? (
-        <Link className="btn btn-sm btn-equal home-att-link" to={item.link}>{item.cta}<ArrowRight size={14} aria-hidden="true" /></Link>
+        <Link className="btn btn-sm btn-equal home-att-link" to={item.link}>{item.tx ? tx(...item.tx.cta) : item.cta}<ArrowRight size={14} aria-hidden="true" /></Link>
       ) : null}
     </li>
   );
@@ -91,6 +93,7 @@ function Attention({ role, attentionMap }) {
 /* ---- Tasks -------------------------------------------------------------- */
 function Tasks({ can, taskList }) {
   const { t } = useLang();
+  const tx = useTx();
   const tasks = taskList.filter((item) => item.perm.every((p) => can(p)));
   return (
     <section className="home-sec home-card" aria-labelledby="home-tasks-h" data-testid="home-tasks">
@@ -105,9 +108,9 @@ function Tasks({ can, taskList }) {
                 <Link to={item.to} className="home-task" data-testid={`home-task-${item.id}`}>
                   <span className="home-task-icon" aria-hidden="true"><Icon size={22} /></span>
                   <span className="home-task-body">
-                    <span className="home-task-title">{item.title}</span>
-                    <span className="home-task-does">{item.does}</span>
-                    <span className="home-task-steps"><Clock size={12} aria-hidden="true" /> {item.steps}</span>
+                    <span className="home-task-title">{item.tx ? tx(...item.tx.title) : item.title}</span>
+                    <span className="home-task-does">{item.tx ? tx(...item.tx.does) : item.does}</span>
+                    <span className="home-task-steps"><Clock size={12} aria-hidden="true" /> {item.tx ? tx(...item.tx.steps) : item.steps}</span>
                   </span>
                   <ArrowRight size={18} className="home-task-go" aria-hidden="true" />
                 </Link>

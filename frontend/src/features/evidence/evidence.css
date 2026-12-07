@@ -26,3 +26,31 @@
 [data-testid="evidence-table"] td:first-child strong { overflow-wrap: anywhere; }
 [data-testid="evidence-table"] td:first-child { max-width: 16rem; }
 [data-testid="evidence-table"] td:nth-child(2) .tag, [data-testid="evidence-table"] td:nth-child(4) .tag { white-space: normal; }
+
+/* ---- versioning ---- */
+.ev-ver { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ev-vline { margin: 3px 0; }
+.ev-chip { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2, #faf9f5); font-size: 12px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ev-wrap { overflow-wrap: anywhere; min-width: 0; }
+.ev-vform { display: grid; gap: 12px; }
+.ev-vform textarea { width: 100%; resize: vertical; min-height: 56px; max-height: 120px; }
+.ev-vcur { border: 1px solid var(--line-soft); border-radius: 10px; padding: 10px 12px; background: #faf9f5; }
+.ev-vcur .kv { margin: 4px 0 0; }
+.ev-counter { text-align: right; }
+.ev-timeline { list-style: none; margin: 14px 0 0; padding: 0 0 0 14px; border-left: 2px solid var(--line-soft); display: grid; gap: 14px; }
+.ev-vitem { position: relative; display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--surface); min-width: 0; }
+.ev-vitem::before { content: ""; position: absolute; left: -22px; top: 16px; width: 10px; height: 10px; border-radius: 50%; background: var(--line); border: 2px solid var(--surface); }
+.ev-vitem.is-current { border-color: var(--accent); }
+.ev-vitem.is-current::before { background: var(--accent); }
+.ev-vitem-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ev-hashrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ev-copy { white-space: nowrap; }
+.ev-note { margin: 2px 0; padding: 6px 8px; border-radius: 8px; background: #faf9f5; overflow-wrap: anywhere; }
+.ev-vactions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.ev-vactions .btn-equal { --btn-equal-w: 9.5rem; }
+@media (max-width: 560px) { .ev-vactions .btn-equal { width: 100%; } }
+@media (max-height: 700px) { .ev-vform { gap: 8px; } .ev-vform textarea { min-height: 44px; } }
+
+/* final: hash cell stays one truncated line even under the global .table td net */
+[data-testid="evidence-table"] td.ev-fp, .table td.ev-fp { max-width: 11rem; width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+[data-testid="evidence-table"] td:first-child { min-width: 180px; }

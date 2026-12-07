@@ -45,3 +45,11 @@ export function lifecycleIndex(status) {
 export function shortAgencyName(name) {
   return String(name || "").replace(/\s*\(synthetic\)\s*$/i, "").trim() || String(name || "");
 }
+
+/** Progress verification status -> Tag tone (Pending = warning, Verified = ok, Rejected = danger). */
+export function verificationTone(s) {
+  if (s === "VERIFIED") return "ok";
+  if (s === "REJECTED") return "error";
+  return "warn";
+}
+export const VERIFICATION_LABELS = { UNVERIFIED: ["verify.status.pending", "Pending verification"], VERIFIED: ["verify.status.verified", "Verified"], REJECTED: ["verify.status.rejected", "Rejected"] };

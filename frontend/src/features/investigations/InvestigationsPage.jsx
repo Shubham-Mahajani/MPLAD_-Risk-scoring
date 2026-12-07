@@ -28,13 +28,13 @@ function Filters({ filters, setFilters, t }) {
 function Row({ i, t }) {
   return (
     <tr data-testid={`investigation-row-${i.id}`}>
-      <td><Link to={`/investigations/${i.id}`} className="row-link" data-testid={`investigation-link-${i.id}`}>{i.title}</Link>
+      <td><Link to={`/investigations/${i.id}`} className="row-link cell-text-3" title={i.title} data-testid={`investigation-link-${i.id}`}>{i.title}</Link>
         <div className="mono small muted">{i.id}</div></td>
-      <td>{i.project?.title}<div className="mono small muted">{i.project?.source_project_id} · {i.project?.district_name}</div></td>
+      <td><span className="cell-text-2" title={i.project?.title}>{i.project?.title}</span><div className="mono small muted">{i.project?.source_project_id} · {i.project?.district_name}</div></td>
       <td><Tag tone={invStatusTone(i.investigation_status)}>{humanize(i.investigation_status)}</Tag></td>
-      <td>{i.outcome ? <Tag tone={outcomeTone(i.outcome)}>{humanize(i.outcome)}</Tag> : <span className="muted small">{t("invPending")}</span>}</td>
-      <td className="small">{i.assigned_reviewer?.display_name || i.assigned_reviewer?.email || <span className="muted">{t("projUnassigned")}</span>}</td>
-      <td className="small">{formatDateTime(i.opened_at)}</td>
+      <td>{i.outcome ? <Tag tone={outcomeTone(i.outcome)}>{humanize(i.outcome)}</Tag> : <span className="muted small cell-chip">{t("invPending")}</span>}</td>
+      <td className="small"><span className="cell-text-2" title={i.assigned_reviewer?.display_name || i.assigned_reviewer?.email || undefined}>{i.assigned_reviewer?.display_name || i.assigned_reviewer?.email || <span className="muted">{t("projUnassigned")}</span>}</span></td>
+      <td className="small"><span className="cell-text-2">{formatDateTime(i.opened_at)}</span></td>
     </tr>
   );
 }

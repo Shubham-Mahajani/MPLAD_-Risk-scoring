@@ -13,8 +13,10 @@ import AssignAgencyForm from "./AssignAgencyForm";
 import LifecyclePanel from "./LifecyclePanel";
 import PaymentForm from "./PaymentForm";
 import ProgressForm from "./ProgressForm";
+import ProgressUpdatesList from "./ProgressUpdatesList";
 import RiskPanel from "../risk/RiskPanel";
 import EvidencePanel from "../evidence/EvidencePanel";
+import { VersionChip, VersionHeading } from "../evidence/versionUtils";
 import CreateInvestigationButton from "../investigations/CreateInvestigationButton";
 import { rememberProject } from "../home/recent";
 import "./projects.css";
@@ -42,7 +44,7 @@ function SimpleTable({ columns, rows, empty, testId }) {
     <div className="table-wrap">
       <table className="table compact" data-testid={testId}>
         <thead><tr>{columns.map((c) => <th key={c.key} className={cx(c.right && "right", c.nowrap && "nowrap")} style={c.min ? { minWidth: c.min } : undefined}>{c.label}</th>)}</tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.id}>{columns.map((c) => <td key={c.key} className={cx(c.right && "right", c.nowrap && "nowrap", c.anywhere && "wrap-any")} style={c.min ? { minWidth: c.min } : undefined} title={c.anywhere && !c.render ? r[c.key] : undefined}>{c.render ? c.render(r) : r[c.key] ?? "—"}</td>)}</tr>)}</tbody>
+        <tbody>{rows.map((r) => <tr key={r.id}>{columns.map((c) => <td key={c.key} className={cx(c.right && "right", c.nowrap && "nowrap", c.anywhere && "wrap-any")} style={c.min ? { minWidth: c.min } : undefined} title={c.anywhere && !c.render ? r[c.key] : undefined}>{c.right || c.nowrap ? (c.render ? c.render(r) : r[c.key] ?? "—") : <span className="cell-text-3">{c.render ? c.render(r) : r[c.key] ?? "—"}</span>}</td>)}</tr>)}</tbody>
       </table>
     </div>
   );
@@ -97,7 +99,7 @@ function ProjectDetail({ projectId }) {
   const canViewInv = can("investigation.view");
   const linkedInv = useFetch("/investigations", { project_id: projectId, page_size: 10 }, { enabled: canViewInv });
   // Any lifecycle/payment/progress/assignment change affects the register, risk queue and dashboard too.
-  const load = useCallback(() => { invalidate("/projects"); invalidate("/risk-queue"); invalidate("/dashboard"); }, []);
+  const load = useCallback(() => { invalidate("/projects"); invalidate("/progress-updates"); invalidate("/risk-queue"); invalidate("/dashboard"); invalidate("/audit-events"); }, []);
   useEffect(() => {
     if (p?.id) rememberProject({ id: p.id, title: p.title, source_id: p.source_project_id });
   }, [p?.id, p?.title, p?.source_project_id]);
@@ -110,25 +112,11 @@ function ProjectDetail({ projectId }) {
     { key: "amount", label: t("projColAmount"), right: true, nowrap: true, render: (r) => <Money value={r.amount} /> },
   ], [t]);
 
-  const progCols = useMemo(() => [
-    { key: "source_progress_id", label: t("projColProgId"), nowrap: true, render: (r) => <span className="mono small">{r.source_progress_id}</span> },
-    { key: "progress_date", label: t("projColDate"), nowrap: true, render: (r) => formatDate(r.progress_date) },
-    { key: "milestone", label: t("projColMilestone"), min: 110 },
-    {
-      key: "verification_status", label: t("projColVerification"), nowrap: true,
-      render: (r) => {
-        if (!r.verification_status) return <span className="muted">{t("projNotProvided")}</span>;
-        const k = `pill${String(r.verification_status).toUpperCase()}`;
-        return <Tag tone={r.verification_status === "VERIFIED" ? "ok" : "warn"}>{t(k) !== k ? t(k) : r.verification_status}</Tag>;
-      },
-    },
-    { key: "reported_physical_progress", label: t("projColPhysProgress"), right: true, nowrap: true, render: (r) => <span className="num">{Number(r.reported_physical_progress)}%</span> },
-  ], [t]);
-
   const docCols = useMemo(() => [
     { key: "source_document_id", label: t("projColDocId"), nowrap: true, render: (r) => <span className="mono small">{r.source_document_id}</span> },
     { key: "document_type", label: t("projColType"), min: 110 },
     { key: "original_filename", label: t("projColFileRef"), min: 160, anywhere: true },
+    { key: "version", label: <VersionHeading />, nowrap: true, render: (r) => <VersionChip version={r.version} current count={r.version_count} /> },
     { key: "is_reference_only", label: t("projColStatus"), nowrap: true, render: (r) => r.is_reference_only ? <Tag tone="warn">{t("projRefOnlyTag")}</Tag> : <Tag tone="ok">{t("projFileStoredTag")}</Tag> },
   ], [t]);
 
@@ -254,9 +242,7 @@ function ProjectDetail({ projectId }) {
 
         {active === "progress" && (
           <>
-            <Card title={t("projReportedProgressTitle")} subtitle={t("projReportedProgressSub")}>
-              <SimpleTable columns={progCols} rows={p.progress_updates} empty={t("projNoProgress")} testId="progress-table" />
-            </Card>
+            <ProgressUpdatesList project={p} onChanged={load} />
             {!withdrawn && <ProgressForm project={p} onChanged={load} />}
           </>
         )}

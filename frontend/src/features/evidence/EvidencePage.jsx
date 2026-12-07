@@ -4,7 +4,6 @@ import { useFetch } from "../../shared/hooks";
 import { useLang } from "../../app/lang";
 import { useCan } from "../../app/MeContext";
 import EvidencePanel from "./EvidencePanel";
-import "./evidence.css";
 
 export default function EvidencePage() {
   const { t } = useLang();

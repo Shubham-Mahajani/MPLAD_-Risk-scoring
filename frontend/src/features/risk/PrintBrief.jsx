@@ -96,9 +96,28 @@ export default function PrintBrief({ a, project }) {
     </div>
   );
 
+  // Hide the app and reveal only the brief for THIS print job; always clean up so later prints (Help page, Ctrl+P) stay normal.
+  const printBrief = () => {
+    const root = document.documentElement;
+    const mq = window.matchMedia ? window.matchMedia("print") : null;
+    let timer;
+    const done = () => {
+      root.classList.remove("printing-brief");
+      window.removeEventListener("afterprint", done);
+      if (mq && mq.removeEventListener) mq.removeEventListener("change", onMq);
+      clearTimeout(timer);
+    };
+    const onMq = (e) => { if (!e.matches) done(); };
+    root.classList.add("printing-brief");
+    window.addEventListener("afterprint", done);
+    if (mq && mq.addEventListener) mq.addEventListener("change", onMq);
+    timer = setTimeout(done, 120000);
+    window.print();
+  };
+
   return (
     <>
-      <button type="button" className="btn btn-ghost btn-sm pb-btn" onClick={() => window.print()} data-testid="print-case-brief">
+      <button type="button" className="btn btn-ghost btn-sm pb-btn" onClick={printBrief} data-testid="print-case-brief">
         <Printer size={14} aria-hidden="true" /> {t("pbPrintBtn")}
       </button>
       {createPortal(brief, document.body)}

@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Activity, BarChart3, Coins, FolderKanban, Gauge, ListOrdered, Play, ShieldCheck, Upload, Wallet } from "lucide-react";
+import { Activity, BarChart3, ClipboardCheck, Coins, FolderKanban, Gauge, ListOrdered, Play, ShieldCheck, Upload, Wallet } from "lucide-react";
 import { useFetch } from "../../shared/hooks";
 import { useCan, useMe } from "../../app/MeContext";
 import { useLang } from "../../app/lang";
+import { useTx } from "../../shared/tx";
 import { auditActionLabel, labelProjectStatus, labelRiskBand, labelRole } from "../../shared/constants";
 import { Badge, Card, DataTable, ErrorNote, Money, MoneyCompact, PageHeader, Skeleton, StatCard, StatGrid, TopProgress, formatDateTime, humanize, Select } from "../../shared/ui";
 import "./dashboard.css";
@@ -93,6 +94,7 @@ export default function DashboardPage() {
   const can = useCan();
   const { me } = useMe() || {};
   const { lang, t } = useLang();
+  const tx = useTx();
   const [districtId, setDistrictId] = useState("");
   const res = useFetch("/dashboard/summary", { district_id: districtId });
   const state = { loading: res.loading, data: res.data, error: res.error };
@@ -139,11 +141,14 @@ export default function DashboardPage() {
   const nd = d.scope?.district_ids?.length || 0;
   const scopeText = nd ? t("dashScopeDistrictsCount", { n: nd, unit: t(nd > 1 ? "dashDistrictPlural" : "dashDistrictSingle") }) : t("dashScopeAll");
 
+  const pv = d.progress_verification && typeof d.progress_verification.pending === "number" ? d.progress_verification : null;
   const kpis = [
     <StatCard key="p" label={isIA ? t("dashKpiAssigned") : isMP ? t("dashKpiRecommended") : t("dashKpiActive")} value={isMP ? recommended : d.projects_total} hint={isMP ? t("dashKpiHintOf", { total: d.projects_total }) : t("dashKpiHintScope")} icon={FolderKanban} testId="kpi-projects" />,
     !isMP && <StatCard key="s" label={t("dashKpiSanctioned")} value={<MoneyCompact value={d.financials?.total_sanctioned} />} tone="accent" icon={Coins} testId="kpi-sanctioned" />,
     hasFin && !isMP && <StatCard key="pd" label={t("dashKpiPaid")} value={<MoneyCompact value={d.financials.total_paid} />} icon={Wallet} testId="kpi-paid" />,
     progress !== null && <StatCard key="pr" label={t("dashKpiProgress")} value={`${progress}%`} hint={t("dashKpiProgressHint")} icon={Gauge} tone="info" testId="kpi-progress" />,
+    pv && <StatCard key="pv" label={tx("verify.dash.kpi", "Awaiting verification")} value={pv.pending} tone="warn" icon={ClipboardCheck} testId="kpi-verification"
+      hint={tx("verify.dash.hint", "Progress updates · {v} verified, {r} rejected in 30 days", { v: pv.verified_30d || 0, r: pv.rejected_30d || 0 })} />,
     cov !== null && <StatCard key="c" label={t("dashKpiCoverage")} value={`${cov}%`} hint={t("dashKpiCoverageHint")} icon={ShieldCheck} testId="kpi-coverage" />,
     comp !== null && <StatCard key="dc" label={t("dashKpiCompleteness")} value={`${comp}%`} hint={t("dashKpiCompletenessHint")} icon={BarChart3} testId="kpi-completeness" />,
   ].filter(Boolean);

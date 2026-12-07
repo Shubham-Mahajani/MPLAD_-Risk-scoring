@@ -31,10 +31,56 @@ function stableKey(params) {
   return JSON.stringify(Object.keys(clean).sort().map((k) => [k, clean[k]]));
 }
 
+// Instant repaint on reload: a small allow-list of GETs (already shown on screen: dashboard summary + reference lists)
+// is mirrored to sessionStorage under the user's id. Hydrated entries keep their original timestamp, so they are served
+// instantly and revalidated in the background. Cleared when the user changes / signs out; tab-scoped by sessionStorage.
+const PERSIST_PREFIXES = ["/dashboard/summary", ...REF_PREFIXES];
+const PERSIST_KEY = "mplads.swr.";
+const PERSIST_MAX = 400000; // chars per entry
+let persistTimer = null;
+function storage() {
+  try { return window.sessionStorage; } catch { return null; }
+}
+function persistEntry(key, entry) {
+  if (!PERSIST_PREFIXES.some((p) => entry.path.startsWith(p))) return;
+  const st = storage();
+  if (!st || !lastUser) return;
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    try {
+      const out = {};
+      for (const [k, v] of cache) {
+        if (k.startsWith(`${lastUser}|`) && PERSIST_PREFIXES.some((p) => v.path.startsWith(p))) out[k] = v;
+      }
+      const raw = JSON.stringify(out);
+      if (raw.length < PERSIST_MAX * 4) st.setItem(PERSIST_KEY + lastUser, raw);
+    } catch { /* quota / private mode: ignore */ }
+  }, 300);
+}
+function hydrate(userId) {
+  const st = storage();
+  if (!st || !userId) return;
+  try {
+    const raw = st.getItem(PERSIST_KEY + userId);
+    if (!raw) return;
+    Object.entries(JSON.parse(raw)).forEach(([k, v]) => {
+      if (k.startsWith(`${userId}|`) && v && typeof v.ts === "number" && !cache.has(k)) cache.set(k, v);
+    });
+  } catch { /* corrupt entry: ignore */ }
+}
+function wipePersisted(exceptUser) {
+  const st = storage();
+  if (!st) return;
+  try {
+    Object.keys(st).filter((k) => k.startsWith(PERSIST_KEY) && k !== PERSIST_KEY + exceptUser).forEach((k) => st.removeItem(k));
+  } catch { /* ignore */ }
+}
+
 function cacheSet(key, entry) {
   cache.delete(key);
   cache.set(key, entry);
   if (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value);
+  persistEntry(key, entry);
 }
 
 function request(api, key, path, params) {
@@ -110,8 +156,10 @@ export function useFetch(path, params, { enabled = true } = {}) {
     if (lastUser !== undefined) {
       cache.clear();
       inflight.clear();
+      wipePersisted(userId);
     }
     lastUser = userId;
+    hydrate(userId);
   }
 
   useEffect(() => {

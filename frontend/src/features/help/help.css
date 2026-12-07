@@ -185,3 +185,6 @@ kbd { font-family: var(--mono); font-size: var(--fs-sm); padding: 2px 8px; borde
 .hc-defs-wide { grid-template-columns: 1fr; }
 @media (max-width: 640px) { .hc-defs, .hc-roles { grid-template-columns: 1fr; } }
 .hc-matrix .table thead th, th.hc-keys { white-space: normal; min-width: 6rem; }
+
+/* TABLE-HARDEN: static row headers stay on one line (ellipsis) so a long value cannot stretch a row */
+.hc-matrix .table tbody th, .table tbody th.hc-keys, [data-testid="help-page"] .table tbody th { white-space: nowrap; max-width: 24rem; overflow: hidden; text-overflow: ellipsis; }

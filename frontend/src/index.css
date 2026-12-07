@@ -52,9 +52,9 @@
   --risk-notassessed: #7a6055;  --risk-notassessed-bg: transparent;
 
   /* Typography */
-  --sans: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --serif: "Lora", Georgia, "Times New Roman", serif;
-  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --sans: "Public Sans", "Public Sans Fallback", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --serif: "Lora", "Lora Fallback", Georgia, "Times New Roman", serif;
+  --mono: "JetBrains Mono", "JetBrains Mono Fallback", ui-monospace, Consolas, monospace;
   --fs-xs: 11px; --fs-sm: 12.5px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 20px; --fs-2xl: 26px; --fs-3xl: 32px;
 
   /* Spacing scale */

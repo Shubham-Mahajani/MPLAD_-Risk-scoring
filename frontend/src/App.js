@@ -29,6 +29,7 @@ const DashboardPage = routeLazy("dashboard", () => import("./features/dashboard/
 const InvestigationsPage = routeLazy("investigations", () => import("./features/investigations/InvestigationsPage"));
 const InvestigationDetailPage = routeLazy("investigations/:id", () => import("./features/investigations/InvestigationDetailPage"));
 const EvidencePage = routeLazy("evidence", () => import("./features/evidence/EvidencePage"));
+const VerificationPage = routeLazy("verification", () => import("./features/verification/VerificationPage"));
 
 // Pages owned by other agents may not exist yet: resolve them lazily from a context so a missing file never breaks the build.
 const optionalPages = require.context("./features", true, /^\.\/(home\/HomePage|help\/HelpPage|map\/MapPage)\.jsx?$/, "lazy");
@@ -68,7 +69,7 @@ function routeKey(pathname) {
 const NEXT = {
   home: ["dashboard", "projects", "risk-queue"],
   dashboard: ["risk-queue", "projects"],
-  projects: ["projects/:id", "risk-queue"],
+  projects: ["projects/:id", "risk-queue", "verification"],
   "risk-queue": ["projects/:id", "projects"],
   audit: ["projects"],
   admin: ["audit"],
@@ -89,8 +90,12 @@ function RoutePrefetch() {
       warm(queue[i++]);
       h = idle(step, { timeout: 3000 });
     };
-    h = idle(step, { timeout: 3000 });
-    return () => cancel(h);
+    // Never compete with the page being opened: wait for the load event plus a settle delay (the page's own chunk and first data are
+    // requested before this), then warm one chunk per idle slot.
+    let timer;
+    const begin = () => { timer = window.setTimeout(() => { h = idle(step, { timeout: 3000 }); }, document.readyState === "complete" && window.performance.now() > 5000 ? 400 : 1500); };
+    if (document.readyState === "complete") begin(); else window.addEventListener("load", begin, { once: true });
+    return () => { window.removeEventListener("load", begin); window.clearTimeout(timer); if (h) cancel(h); };
   }, [pathname]);
   useEffect(() => {
     const intent = (e) => {
@@ -100,9 +105,13 @@ function RoutePrefetch() {
       if (k) warm(k);
     };
     document.addEventListener("pointerover", intent, { passive: true });
+    document.addEventListener("pointerdown", intent, { passive: true });
+    document.addEventListener("touchstart", intent, { passive: true });
     document.addEventListener("focusin", intent);
     return () => {
       document.removeEventListener("pointerover", intent);
+      document.removeEventListener("pointerdown", intent);
+      document.removeEventListener("touchstart", intent);
       document.removeEventListener("focusin", intent);
     };
   }, []);
@@ -112,6 +121,13 @@ function RoutePrefetch() {
 const HomePage = safeLazy("home/HomePage", "Home");
 const HelpPage = safeLazy("help/HelpPage", "Help & guardrails");
 const MapPage = safeLazy("map/MapPage", "District map");
+
+// Startup waterfall breaker: fetch the chunk of the route being opened now, in parallel with Clerk / config / /auth/me
+// (the signed-in shell would otherwise request it only after /auth/me resolves). "/" lands on /home for every role with access.
+if (typeof window !== "undefined") {
+  const first = routeKey(window.location.pathname) || "home";
+  if (!/^sign-(in|up)$/.test(first)) warm(loaders[first] ? first : "home");
+}
 
 // Dev-only UI preview (REACT_APP_UI_PREVIEW=true): no Clerk, mock API, role switcher. Dead code in normal builds.
 const PREVIEW = process.env.REACT_APP_UI_PREVIEW === "true";
@@ -138,6 +154,7 @@ function Workspace() {
         <Route path="ingestion" element={<IngestionPage />} />
         <Route path="ingestion/:batchId" element={<IngestionPage />} />
         <Route path="risk-queue" element={<RiskQueuePage />} />
+        <Route path="verification" element={<VerificationPage />} />
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="investigations" element={<InvestigationsPage />} />
         <Route path="investigations/:investigationId" element={<InvestigationDetailPage />} />
@@ -176,13 +193,13 @@ function AuthPage({ children }) {
 export default function App() {
   if (PREVIEW) {
     return (
-      <BrowserRouter>
+      <BrowserRouter future={{ v7_startTransition: true }}>
         <ToastProvider><PreviewShell><Workspace /></PreviewShell></ToastProvider>
       </BrowserRouter>
     );
   }
   return (
-    <BrowserRouter>
+    <BrowserRouter future={{ v7_startTransition: true }}>
       <ToastProvider>
       <ClerkAuthProvider>
         <Routes>

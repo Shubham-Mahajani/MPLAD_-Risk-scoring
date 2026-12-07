@@ -110,3 +110,13 @@
   .users-table .signin { flex-direction: row; gap: 6px; flex-wrap: wrap; }
 }
 @media (max-width: 600px) { .users-table td .badge:not(.scope-chip) { white-space: normal; } }
+
+/* TABLE-HARDEN: users table never spills (desktop + card mode); names/mails single line with ellipsis, chips/badges clipped */
+.users-table .user-cell, .users-table .user-text { min-width: 0; }
+.users-table .user-name, .users-table .user-mail { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.users-table .scope-chips { min-width: 0; max-width: 100%; }
+.users-table td .scope-chip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.users-table td.small > span.muted { display: block; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 900px) { .users-table td { overflow: hidden; } .users-table td > * { min-width: 0; max-width: 100%; } .users-table tr { overflow: hidden; } }
+.users-table .scope-chips .scope-chip, .users-table .scope-chips .badge { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-block; max-width: 100%; height: auto; overflow-wrap: normal; }
+@media (max-width: 900px) { .users-table td { max-width: 100%; } }

@@ -45,3 +45,6 @@
   [data-testid="audit-table-wrap"] th:nth-child(4), [data-testid="audit-table-wrap"] td:nth-child(4) { min-width: 0 !important; overflow-wrap: anywhere; }
   [data-testid="audit-table-wrap"] th:nth-child(5), [data-testid="audit-table-wrap"] td:nth-child(5) { overflow-wrap: anywhere; }
 }
+
+/* TABLE-HARDEN: action label + raw code stay within 2 lines each, whatever the data */
+.audit-action, .audit-action-raw { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
