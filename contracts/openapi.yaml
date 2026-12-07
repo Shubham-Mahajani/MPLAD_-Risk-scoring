@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MPLADS Risk Intelligence API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Contract source of truth (API_CONTRACTS.md). Base path /api/v1. snake_case payloads, opaque IDs,
     ISO 8601 UTC timestamps, decimal amounts serialised as strings. All protected routes require a
@@ -10,6 +10,8 @@ info:
     Phase 2/3 routes are frozen with `x-status: agreed` (Stage 0 foundation freeze) and carry `x-owner`
     (swarup | shubham) naming the Stage 1 branch that implements them, plus `x-permission` (app/core/rbac.py).
     Agreed routes may return 404 until the owner's branch merges; shapes must not change without a contract PR.
+    0.4.0 adds evidence versioning (document groups, immutable versions) and progress verification by a District
+    Authority (permission project.verify_progress). Migration 0008 backs both; it applies at the next backend start.
 servers:
   - url: /api/v1
 security:
@@ -64,7 +66,7 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Success" }
         "404": { $ref: "#/components/responses/Error" }
-        "409": { description: Would remove the last active Platform Administrator (INVALID_STATE_TRANSITION) }
+        "409": { description: "Would remove the last active Platform Administrator (INVALID_STATE_TRANSITION)" }
         "422": { $ref: "#/components/responses/Error" }
   /jurisdictions:
     get:
@@ -142,8 +144,8 @@ paths:
               properties: { file: { type: string, format: binary } }
       responses:
         "201": { $ref: "#/components/responses/Success" }
-        "413": { description: FILE_TOO_LARGE }
-        "422": { description: UNSUPPORTED_FILE_TYPE or VALIDATION_ERROR }
+        "413": { description: "FILE_TOO_LARGE" }
+        "422": { description: "UNSUPPORTED_FILE_TYPE or VALIDATION_ERROR" }
   /ingestion:
     get:
       x-status: proposed
@@ -169,8 +171,8 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Success" }
         "404": { $ref: "#/components/responses/Error" }
-        "409": { description: Already confirmed (INVALID_STATE_TRANSITION) }
-        "422": { description: Nothing importable (VALIDATION_ERROR) }
+        "409": { description: "Already confirmed (INVALID_STATE_TRANSITION)" }
+        "422": { description: "Nothing importable (VALIDATION_ERROR)" }
   /ingestion/{batch_id}:
     get:
       summary: Import summary with row-level issues
@@ -199,7 +201,7 @@ paths:
       responses:
         "201": { $ref: "#/components/responses/Success" }
         "403": { $ref: "#/components/responses/Error" }
-        "422": { description: INSUFFICIENT_DATA (no permitted projects) }
+        "422": { description: "INSUFFICIENT_DATA (no permitted projects)" }
   /risk-assessments/{assessment_id}:
     get:
       summary: Assessment detail with detector results, limitations and scoring config (Auditor, District Authority read-only)
@@ -267,7 +269,7 @@ paths:
         "200": { $ref: "#/components/responses/ProjectResult" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "409": { description: Project not in RECOMMENDED (INVALID_STATE_TRANSITION) }
+        "409": { description: "Project not in RECOMMENDED (INVALID_STATE_TRANSITION)" }
         "422": { $ref: "#/components/responses/Error" }
   /projects/{project_id}/sanction:
     post:
@@ -285,7 +287,7 @@ paths:
         "200": { $ref: "#/components/responses/ProjectResult" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "409": { description: Project not in UNDER_FEASIBILITY_REVIEW (INVALID_STATE_TRANSITION) }
+        "409": { description: "Project not in UNDER_FEASIBILITY_REVIEW (INVALID_STATE_TRANSITION)" }
         "422": { $ref: "#/components/responses/Error" }
   /projects/{project_id}/status:
     patch:
@@ -305,7 +307,7 @@ paths:
         "200": { $ref: "#/components/responses/ProjectResult" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "409": { description: Transition not allowed (INVALID_STATE_TRANSITION) }
+        "409": { description: "Transition not allowed (INVALID_STATE_TRANSITION)" }
         "422": { $ref: "#/components/responses/Error" }
   /projects/{project_id}/payments:
     post:
@@ -327,9 +329,27 @@ paths:
                 properties: { data: { $ref: "#/components/schemas/Payment" }, meta: { $ref: "#/components/schemas/Meta" } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "409": { description: Project not sanctioned yet (INVALID_STATE_TRANSITION) }
+        "409": { description: "Project not sanctioned yet (INVALID_STATE_TRANSITION)" }
         "422": { $ref: "#/components/responses/Error" }
   /projects/{project_id}/progress-updates:
+    get:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: project.view_progress
+      summary: Progress updates of a permitted project, newest first, with verification fields and reporter / verifier name references (no emails).
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+      responses:
+        "200":
+          description: Progress updates
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/ProgressUpdate" } }
+                  meta: { $ref: "#/components/schemas/Meta" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
     post:
       x-status: agreed
       x-owner: swarup
@@ -341,7 +361,7 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/ProgressUpdateCreate" } } }
       responses:
         "201":
-          description: Progress recorded (verification_status UNVERIFIED until reviewed)
+          description: Progress recorded (verification_status UNVERIFIED until a District Authority decides)
           content:
             application/json:
               schema:
@@ -350,6 +370,61 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+  /projects/{project_id}/progress-updates/{progress_id}/verify:
+    post:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: project.verify_progress
+      summary: |
+        Decide a reported progress update (District Authority only, inside the project's district scope). VERIFY
+        accepts the reported value or a corrected verified_physical_progress; REJECT needs a reason. A decision is
+        final for that update (a new report supersedes it). A human review of reported progress, not a finding about
+        people. Bumps projects.updated_at (stale-assessment notice). Audited as PROJECT_PROGRESS_VERIFIED or
+        PROJECT_PROGRESS_REJECTED ({project_id, progress_id, reported, verified, note_present}).
+      parameters:
+        - { $ref: "#/components/parameters/ProjectId" }
+        - { $ref: "#/components/parameters/ProgressId" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ProgressVerifyIn" } } }
+      responses:
+        "200":
+          description: The decided progress update
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/ProgressUpdate" }, meta: { $ref: "#/components/schemas/Meta" } }
+        "403": { description: "FORBIDDEN - role lacks project.verify_progress (Platform Admin, Auditor, MP Office, Implementing Agency), or the caller submitted the update themselves" }
+        "404": { description: "Project outside the caller's district scope, or progress update not found on this project / not ACTIVE" }
+        "409": { description: "INVALID_STATE_TRANSITION - project is not ACTIVE or is COMPLETED / CANCELLED / REJECTED, or the update is already VERIFIED / REJECTED (decisions are final), or a concurrent decision won" }
+        "422": { description: "VALIDATION_ERROR - REJECT without a note; VERIFY with a value different from the reported one but no note; REJECT carrying a verified value; value outside 0..100; note longer than 1000 characters" }
+  /progress-updates:
+    get:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: project.verify_progress
+      summary: |
+        Verification queue for the caller's districts (District Authority only). Default status=UNVERIFIED lists
+        pending updates oldest first, restricted to projects that can still be decided (ACTIVE, not COMPLETED /
+        CANCELLED / REJECTED). meta.total is the filtered count.
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/ProgressVerificationStatus", default: UNVERIFIED } }
+        - { name: district_id, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Queue page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/ProgressQueueItem" } }
+                  meta: { $ref: "#/components/schemas/ListMeta" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { description: "VALIDATION_ERROR (unknown status)" }
   /projects/{project_id}/risk-assessments:
     get:
       x-status: agreed
@@ -404,7 +479,7 @@ paths:
                 type: object
                 properties: { data: { $ref: "#/components/schemas/ScoringConfig" }, meta: { $ref: "#/components/schemas/Meta" } }
         "403": { $ref: "#/components/responses/Error" }
-        "409": { description: Version already exists }
+        "409": { description: "Version already exists" }
         "422": { $ref: "#/components/responses/Error" }
   /benchmarks:
     get:
@@ -445,7 +520,7 @@ paths:
                 type: object
                 properties: { data: { $ref: "#/components/schemas/Benchmark" }, meta: { $ref: "#/components/schemas/Meta" } }
         "403": { $ref: "#/components/responses/Error" }
-        "409": { description: Duplicate benchmark scope }
+        "409": { description: "Duplicate benchmark scope" }
         "422": { $ref: "#/components/responses/Error" }
   /price-indices:
     get:
@@ -486,7 +561,7 @@ paths:
                 type: object
                 properties: { data: { $ref: "#/components/schemas/PriceIndex" }, meta: { $ref: "#/components/schemas/Meta" } }
         "403": { $ref: "#/components/responses/Error" }
-        "409": { description: Duplicate period }
+        "409": { description: "Duplicate period" }
         "422": { $ref: "#/components/responses/Error" }
   # ---------------------------------------------------------------------------------------------------------------
   # Stage 1 — Shubham: investigations, evidence, AI brief, reports, audit-chain verification
@@ -533,7 +608,7 @@ paths:
                 type: object
                 properties: { data: { $ref: "#/components/schemas/Investigation" }, meta: { $ref: "#/components/schemas/Meta" } }
         "403": { $ref: "#/components/responses/Error" }
-        "404": { description: Project or assessment not found / out of scope }
+        "404": { description: "Project or assessment not found / out of scope" }
         "422": { $ref: "#/components/responses/Error" }
   /investigations/{investigation_id}:
     get:
@@ -565,7 +640,7 @@ paths:
         "200": { $ref: "#/components/responses/InvestigationResult" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "409": { description: Investigation CLOSED (INVALID_STATE_TRANSITION) }
+        "409": { description: "Investigation CLOSED (INVALID_STATE_TRANSITION)" }
         "422": { $ref: "#/components/responses/Error" }
   /investigations/{investigation_id}/status:
     patch:
@@ -584,7 +659,7 @@ paths:
         "200": { $ref: "#/components/responses/InvestigationResult" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "409": { description: Transition not allowed (INVALID_STATE_TRANSITION) }
+        "409": { description: "Transition not allowed (INVALID_STATE_TRANSITION)" }
         "422": { $ref: "#/components/responses/Error" }
   /investigations/{investigation_id}/notes:
     post:
@@ -606,7 +681,7 @@ paths:
                 properties: { data: { $ref: "#/components/schemas/InvestigationNote" }, meta: { $ref: "#/components/schemas/Meta" } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "409": { description: Investigation CLOSED (INVALID_STATE_TRANSITION) }
+        "409": { description: "Investigation CLOSED (INVALID_STATE_TRANSITION)" }
         "422": { $ref: "#/components/responses/Error" }
   /investigations/{investigation_id}/outcome:
     post:
@@ -624,7 +699,7 @@ paths:
         "200": { $ref: "#/components/responses/InvestigationResult" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "409": { description: Already CLOSED (INVALID_STATE_TRANSITION) }
+        "409": { description: "Already CLOSED (INVALID_STATE_TRANSITION)" }
         "422": { $ref: "#/components/responses/Error" }
   /investigations/{investigation_id}/ai-brief:
     post:
@@ -646,21 +721,22 @@ paths:
                 properties: { data: { $ref: "#/components/schemas/AiBrief" }, meta: { $ref: "#/components/schemas/Meta" } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
-        "503": { description: ANALYSIS_FAILED (LLM unavailable or not configured) }
+        "503": { description: "ANALYSIS_FAILED (LLM unavailable or not configured)" }
   /evidence:
     get:
       x-status: agreed
       x-owner: shubham
       x-permission: evidence.view
-      summary: List evidence on permitted projects/investigations (metadata only, never file bytes)
+      summary: List evidence on permitted projects/investigations (metadata only, never file bytes). Current versions only unless include_history=true.
       parameters:
         - { $ref: "#/components/parameters/Page" }
         - { $ref: "#/components/parameters/PageSize" }
         - { name: project_id, in: query, schema: { type: string } }
         - { name: investigation_id, in: query, schema: { type: string } }
+        - { name: include_history, in: query, schema: { type: boolean, default: false }, description: "false (default) returns CURRENT versions only; true returns every version" }
       responses:
         "200":
-          description: Evidence list
+          description: Evidence list (current versions by default; each item carries version_count)
           content:
             application/json:
               schema:
@@ -690,15 +766,67 @@ paths:
                 type: object
                 properties: { data: { $ref: "#/components/schemas/Evidence" }, meta: { $ref: "#/components/schemas/Meta" } }
         "403": { $ref: "#/components/responses/Error" }
-        "404": { description: Project or investigation not found / out of scope }
-        "413": { description: FILE_TOO_LARGE }
-        "422": { description: UNSUPPORTED_FILE_TYPE or VALIDATION_ERROR }
+        "404": { description: "Project or investigation not found / out of scope" }
+        "413": { description: "FILE_TOO_LARGE" }
+        "422": { description: "UNSUPPORTED_FILE_TYPE or VALIDATION_ERROR" }
+  /evidence/{evidence_id}/versions:
+    get:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: evidence.view
+      summary: |
+        Version history of the document group that evidence_id belongs to (any version id works), newest first.
+        Same visibility rule as /evidence; 404 when the document is not visible to the caller (including case
+        evidence for roles without investigation.view).
+      parameters: [{ $ref: "#/components/parameters/EvidenceId" }]
+      responses:
+        "200":
+          description: All versions of the group, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/EvidenceVersion" } }
+                  meta: { $ref: "#/components/schemas/Meta" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      x-status: agreed
+      x-owner: swarup
+      x-permission: evidence.upload
+      summary: |
+        Upload a NEW immutable version of the document evidence_id belongs to. The new version is always created on
+        top of the group's CURRENT version (evidence_id may be any version). Same file type / size / magic-byte
+        validation as the first upload. Atomically: new row version n+1 is_current=true, previous row is_current=false,
+        supersedes_id set, SHA-256 computed from the uploaded bytes, last_verify_status reset. A reference-only current
+        version (no file) may receive its first real file this way. Audited as EVIDENCE_VERSION_UPLOADED
+        ({group_id, from_version, to_version, sha256_prev, sha256_new, change_note}).
+      parameters: [{ $ref: "#/components/parameters/EvidenceId" }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: "#/components/schemas/EvidenceVersionUpload" }
+      responses:
+        "201":
+          description: New current version created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { data: { $ref: "#/components/schemas/Evidence" }, meta: { $ref: "#/components/schemas/Meta" } }
+        "403": { description: "Caller lacks evidence.upload (FORBIDDEN)" }
+        "404": { description: "Document not found / not visible (scope; Implementing Agency on investigation-linked evidence)" }
+        "409": { description: "INVALID_STATE_TRANSITION - investigation is CLOSED, file is identical (same SHA-256) to the current version, or a concurrent upload won the race" }
+        "413": { description: "FILE_TOO_LARGE" }
+        "422": { description: "UNSUPPORTED_FILE_TYPE, or VALIDATION_ERROR (change_note longer than 500 characters)" }
   /evidence/{evidence_id}/download:
     get:
       x-status: agreed
       x-owner: shubham
       x-permission: evidence.view
-      summary: Stream the original bytes (Content-Disposition attachment, X-Content-SHA256 header). Audited.
+      summary: Stream the original bytes of THIS version (any version id; Content-Disposition attachment, X-Content-SHA256 header). Audited.
       parameters: [{ $ref: "#/components/parameters/EvidenceId" }]
       responses:
         "200":
@@ -711,7 +839,7 @@ paths:
       x-status: agreed
       x-owner: shubham
       x-permission: evidence.verify
-      summary: Recompute SHA-256 of stored bytes and compare with the recorded fingerprint; updates last_verified_at/last_verify_status. Audited.
+      summary: Recompute SHA-256 of stored bytes and compare with the recorded fingerprint; updates last_verified_at/last_verify_status of THIS version only (any version id; never marks other versions). Audited.
       parameters: [{ $ref: "#/components/parameters/EvidenceId" }]
       responses:
         "200":
@@ -784,6 +912,7 @@ components:
     ProjectId: { name: project_id, in: path, required: true, schema: { type: string } }
     InvestigationId: { name: investigation_id, in: path, required: true, schema: { type: string } }
     EvidenceId: { name: evidence_id, in: path, required: true, schema: { type: string } }
+    ProgressId: { name: progress_id, in: path, required: true, schema: { type: string } }
   responses:
     Success:
       description: Success envelope
@@ -941,7 +1070,7 @@ components:
     Decimal: { type: string, pattern: "^-?\\d+(\\.\\d+)?$", description: Decimal serialised as string }
     NoteType: { type: string, enum: [REVIEW_NOTE, INFORMATION_REQUEST, INFORMATION_RESPONSE, ESCALATION_NOTE, SYSTEM_TRANSITION] }
     StorageBackend: { type: string, enum: [LOCAL, S3] }
-    ProgressVerificationStatus: { type: string, enum: [VERIFIED, UNVERIFIED] }
+    ProgressVerificationStatus: { type: string, enum: [UNVERIFIED, VERIFIED, REJECTED], description: "UNVERIFIED = reported, pending a decision" }
     EvidenceVerifyStatus: { type: string, enum: [MATCH, MISMATCH, MISSING] }
     RiskAssessmentDetail:
       allOf:
@@ -1012,7 +1141,14 @@ components:
           properties:
             total_sanctioned: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
             total_paid: { oneOf: [{ $ref: "#/components/schemas/Decimal" }, { type: "null" }] }
-        average_reported_progress: { type: [number, "null"], minimum: 0, maximum: 100 }
+        average_reported_progress: { type: [number, "null"], minimum: 0, maximum: 100, description: Rejected updates are excluded }
+        progress_verification:
+          type: object
+          description: Counts only for roles with project.verify_progress (District Authority); empty object for others. Scoped to the caller's districts.
+          properties:
+            pending: { type: integer, description: UNVERIFIED updates on projects that can still be decided (same predicate as the queue) }
+            verified_30d: { type: integer }
+            rejected_30d: { type: integer }
         recent_activity: { type: array, items: { type: object, properties: { action: { type: string }, entity_type: { type: string }, entity_id: { type: string }, occurred_at: { type: string, format: date-time } } } }
         is_synthetic_data: { type: boolean }
     FeasibilityReviewIn:
@@ -1081,10 +1217,54 @@ components:
         progress_date: { type: string, format: date }
         milestone: { type: [string, "null"] }
         reported_by_user_id: { type: [string, "null"] }
+        reported_by: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
         verification_status: { $ref: "#/components/schemas/ProgressVerificationStatus" }
-        evidence_id: { type: [string, "null"] }
+        verified_physical_progress: { type: [number, "null"], minimum: 0, maximum: 100, description: "Set when VERIFIED (the reported value unless corrected); null otherwise. The risk engine uses this value." }
+        verified_by_user_id: { type: [string, "null"] }
+        verified_by: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        verified_at: { type: [string, "null"], format: date-time }
+        verification_note: { type: [string, "null"], maxLength: 1000 }
+        evidence_id: { type: [string, "null"], description: "Points at the exact evidence version row used when reporting" }
+        record_status: { type: string }
         is_synthetic: { type: boolean }
         created_at: { type: string, format: date-time }
+    UserRef:
+      type: object
+      description: Name reference only, never an email
+      properties:
+        id: { type: string }
+        display_name: { type: [string, "null"] }
+    ProgressVerifyIn:
+      type: object
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [VERIFY, REJECT] }
+        verified_physical_progress: { type: [number, "null"], minimum: 0, maximum: 100, description: "VERIFY only; omitted = verify the reported value. A different value requires note." }
+        note: { type: [string, "null"], maxLength: 1000, description: "Required for REJECT and for a corrected VERIFY" }
+    ProgressQueueItem:
+      type: object
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        project:
+          type: object
+          properties:
+            id: { type: string }
+            source_project_id: { type: [string, "null"] }
+            title: { type: string }
+            district_id: { type: string }
+            district_name: { type: string }
+        reported_physical_progress: { type: number }
+        last_verified_physical_progress: { type: [number, "null"], description: Latest VERIFIED figure on the project, null when none }
+        progress_date: { type: string, format: date }
+        milestone: { type: [string, "null"] }
+        evidence_id: { type: [string, "null"] }
+        verification_status: { $ref: "#/components/schemas/ProgressVerificationStatus" }
+        reported_at: { type: [string, "null"], format: date-time }
+        age_days: { type: [integer, "null"] }
+        reported_by: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        reporter_agency: { type: [string, "null"] }
+        is_synthetic: { type: boolean }
     ScoringConfig:
       type: object
       properties:
@@ -1284,13 +1464,43 @@ components:
         has_file: { type: boolean, description: false for reference-only rows from ingestion }
         uploaded_by: { type: [string, "null"] }
         uploaded_at: { type: string, format: date-time }
-        version: { type: integer }
+        version: { type: integer, minimum: 1 }
+        document_group_id: { type: string, description: "Shared by every version of one logical document; equals the first version's id" }
+        is_current: { type: boolean, description: Exactly one version per group is current }
+        supersedes_id: { type: [string, "null"], description: Id of the previous version }
+        change_note: { type: [string, "null"], maxLength: 500 }
+        version_count: { type: integer, minimum: 1, description: Number of ACTIVE versions in the group }
         source_description: { type: [string, "null"] }
         document_date: { type: [string, "null"], format: date }
         is_reference_only: { type: boolean }
         last_verified_at: { type: [string, "null"], format: date-time }
         last_verify_status: { oneOf: [{ $ref: "#/components/schemas/EvidenceVerifyStatus" }, { type: "null" }] }
         is_synthetic: { type: boolean }
+    EvidenceVersionUpload:
+      type: object
+      required: [file]
+      properties:
+        file: { type: string, format: binary }
+        change_note: { type: string, maxLength: 500 }
+    EvidenceVersion:
+      type: object
+      properties:
+        id: { type: string }
+        document_group_id: { type: string }
+        supersedes_id: { type: [string, "null"] }
+        version: { type: integer, minimum: 1 }
+        is_current: { type: boolean }
+        sha256: { type: [string, "null"] }
+        file_size: { type: [integer, "null"] }
+        mime_type: { type: [string, "null"] }
+        original_filename: { type: string }
+        uploaded_by: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        uploaded_at: { type: string, format: date-time }
+        change_note: { type: [string, "null"] }
+        last_verify_status: { oneOf: [{ $ref: "#/components/schemas/EvidenceVerifyStatus" }, { type: "null" }] }
+        last_verified_at: { type: [string, "null"], format: date-time }
+        is_reference_only: { type: boolean }
+        has_file: { type: boolean }
     EvidenceUpload:
       type: object
       required: [file, document_type]
