@@ -10,6 +10,8 @@ import { BANDS, BENCHMARKS, CONFIGS, PRICE_INDICES, RECIPES, assemble, buildAsse
 import { AUDIT_EVENTS } from "./fixtures/audit";
 import { BATCH_DONE, BATCH_ERR, BATCH_WARN } from "./fixtures/ingestion";
 import { investigationRoutes } from "./investigationsApi";
+import { progressRoutes } from "./progressApi";
+import { seedProgress } from "./fixtures/progress";
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const NOW = () => new Date().toISOString();
@@ -25,6 +27,7 @@ let S = null;
 function state() {
   if (S) return S;
   const projects = buildProjects();
+  seedProgress(projects);
   S = {
     projects,
     assessments: buildAssessments(projects),
@@ -94,7 +97,7 @@ function detail(ctx, p) {
     d.payments_total = active.length ? active.reduce((a, b) => a + b, 0).toFixed(2) : null;
   }
   if (can(ctx.role, "project.view_progress")) d.progress_updates = clone(p.progress_updates);
-  if (can(ctx.role, "project.view_documents")) d.documents = clone(p.documents);
+  if (can(ctx.role, "project.view_documents")) d.documents = clone(EXTRA.docOverlay(p, p.documents));
   if (can(ctx.role, "risk.view")) d.latest_assessment = clone(latestAssessment(p.id));
   const b = state().batches.find((x) => x.id === p.ingestion_batch_id);
   d.source_batch = b ? pick(b, ["id", "original_filename", "file_sha256", "uploaded_at", "status", "confirmed_at"]) : null;
@@ -169,7 +172,7 @@ function dashboard(ctx, params) {
     .slice(0, 10).map((e) => ({ action: e.action, entity_type: e.entity_type, entity_id: e.entity_id || "", occurred_at: e.occurred_at }));
   return ok({
     scope: { role: ctx.role, district_ids: scope }, projects_total: total, projects_by_status: by_status, risk_bands, investigations_by_status, financials, average_reported_progress,
-    recent_activity, is_synthetic_data: true, detector_triggers, average_coverage, average_data_completeness, districts,
+    progress_verification: PROG.counts(ctx, scoped), recent_activity, is_synthetic_data: true, detector_triggers, average_coverage, average_data_completeness, districts,
     disclaimer: "Risk bands are review-priority signals requiring verification; they are not fraud probabilities.",
   });
 }
@@ -393,8 +396,10 @@ const ROUTES = [
     const v = Number(b.reported_physical_progress);
     if (b.reported_physical_progress === "" || Number.isNaN(v) || v < 0 || v > 100) throw invalid("Progress must be between 0 and 100.", [{ loc: ["body", "reported_physical_progress"], message: "Enter a value between 0 and 100." }]);
     const n = state().seq.pay++;
-    const u = { id: `prg-${p._n}-${n}`, source_progress_id: null, reported_physical_progress: v.toFixed(2), progress_date: b.progress_date, milestone: b.milestone || null, verification_status: "UNVERIFIED",
-      ingestion_batch_id: null, source_row_reference: null, record_status: "ACTIVE", version: 1 };
+    const u = { id: `prg-${p._n}-${n}`, project_id: p.id, source_progress_id: null, reported_physical_progress: v.toFixed(2), progress_date: b.progress_date, milestone: b.milestone || null, verification_status: "UNVERIFIED",
+      ingestion_batch_id: null, source_row_reference: null, record_status: "ACTIVE", version: 1, evidence_id: b.evidence_id || null, reported_by_user_id: c.me.id, reported_by: { id: c.me.id, display_name: c.me.display_name },
+      reported_at: NOW(), reporting_agency_name: p.implementing_agency_id ? agency(p.implementing_agency_id)?.name || null : null,
+      verified_physical_progress: null, verified_by_user_id: null, verified_by: null, verified_at: null, verification_note: null };
     p.progress_updates.push(u); bump(p); audit(c, "PROJECT_PROGRESS_REPORTED", "project", p.id, { progress: u.reported_physical_progress });
     return ok(clone(u), 201);
   }],
@@ -463,6 +468,8 @@ const ROUTES = [
 
 const EXTRA = investigationRoutes({ state, ok, paged, need, ApiErr, invalid, conflict, notFound, visible, audit, clone, NOW, jname, scopeDistricts, latestAssessment, forced, queue, ME_BY_ROLE });
 ROUTES.push(...EXTRA);
+const PROG = progressRoutes({ state, ok, paged, need, ApiErr, invalid, conflict, notFound, visible, audit, NOW, jname, forced, project, agency });
+ROUTES.push(...PROG);
 
 // ---- axios adapter -------------------------------------------------------------------------------------------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

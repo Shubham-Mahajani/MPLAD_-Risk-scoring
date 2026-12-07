@@ -20,6 +20,7 @@ export const PERMISSIONS = {
   "project.update_status": [DA],
   "project.record_payment": [DA],
   "project.update_progress": [IA],
+  "project.verify_progress": [DA],
   "dashboard.view": [MP, DA, IA, AUD],
   "risk.view_config": [AUD, DA, ADM],
   "risk.manage_config": [ADM],

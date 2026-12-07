@@ -3,6 +3,7 @@
 // field names, status codes and error codes. SYNTHETIC data only. Called from mockApi.js with its shared helpers.
 import { buildInvestigations, buildPdfBlob, sha256Hex } from "./fixtures/investigations";
 import { can } from "./rbac";
+import { seedVersions } from "./fixtures/versions";
 
 const TRANSITIONS = {
   OPEN: ["ASSIGNED"], ASSIGNED: ["UNDER_REVIEW"], UNDER_REVIEW: ["AWAITING_INFORMATION", "ESCALATED"],
@@ -20,7 +21,7 @@ const EXT_MIME = { ".pdf": "application/pdf", ".png": "image/png", ".jpg": "imag
 const ACCEPTED = { ".pdf": ["application/pdf"], ".png": ["image/png"], ".jpg": ["image/jpeg", "image/pjpeg"], ".jpeg": ["image/jpeg", "image/pjpeg"], ".xlsx": [EXT_MIME[".xlsx"], "application/zip"], ".csv": ["text/csv", "application/vnd.ms-excel", "text/plain"], ".txt": ["text/plain"] };
 const MAGIC = { ".pdf": [[0x25, 0x50, 0x44, 0x46, 0x2d]], ".png": [[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]], ".jpg": [[0xff, 0xd8, 0xff]], ".jpeg": [[0xff, 0xd8, 0xff]], ".xlsx": [[0x50, 0x4b, 0x03, 0x04]] };
 const PROJECT_SUMMARY = ["id", "source_project_id", "title", "category", "district_id", "project_status", "sanctioned_amount", "sanctioned_at", "sanctioned_by_user_id", "feasibility_notes", "sanction_notes", "implementing_agency_id", "version", "is_synthetic", "updated_at"];
-const EVIDENCE_FIELDS = ["id", "project_id", "investigation_id", "document_type", "original_filename", "mime_type", "file_size", "sha256", "storage_backend", "uploaded_by", "uploaded_at", "version", "source_description", "document_date", "is_reference_only", "last_verified_at", "last_verify_status", "is_synthetic"];
+const EVIDENCE_FIELDS = ["id", "project_id", "investigation_id", "document_type", "original_filename", "mime_type", "file_size", "sha256", "storage_backend", "uploaded_by", "uploaded_at", "version", "source_description", "document_date", "is_reference_only", "last_verified_at", "last_verify_status", "is_synthetic", "document_group_id", "is_current", "supersedes_id", "change_note"];
 
 export function investigationRoutes(h) {
   const { state, ok, paged, need, ApiErr, invalid, conflict, notFound, visible, audit, clone, NOW, jname, scopeDistricts, latestAssessment, forced, queue, ME_BY_ROLE } = h;
@@ -28,7 +29,7 @@ export function investigationRoutes(h) {
 
   const store = () => {
     const st = state();
-    if (!st.inv) { st.inv = buildInvestigations(st.projects); st.inv.invs.forEach((i) => { if (i._n === 2 || i._n === 6) i.ai_brief_draft = brief(st, i, ME_BY_ROLE.DISTRICT_AUDITOR, "2026-11-12T10:00:00.000Z"); }); }
+    if (!st.inv) { st.inv = buildInvestigations(st.projects); seedVersions(st.inv.evidence, (n) => st.projects.find((x) => x._n === n).id); st.inv.invs.forEach((i) => { if (i._n === 2 || i._n === 6) i.ai_brief_draft = brief(st, i, ME_BY_ROLE.DISTRICT_AUDITOR, "2026-11-12T10:00:00.000Z"); }); }
     return st.inv;
   };
   const proj = (st, id) => st.projects.find((p) => p.id === id);
@@ -36,7 +37,8 @@ export function investigationRoutes(h) {
   const userRef = (u) => (u ? { id: u.id, display_name: u.display_name, email: u.email } : null);
   const invVisible = (ctx, i) => { const p = proj(state(), i.project_id); return !!p && p.record_status === "ACTIVE" && visible(ctx, p); };
   const getInv = (ctx, id) => { const i = store().invs.find((x) => x.id === id); if (!i || !invVisible(ctx, i)) throw notFound("Investigation"); return i; };
-  const evDict = (e) => ({ ...Object.fromEntries(EVIDENCE_FIELDS.map((k) => [k, e[k] ?? null])), hash_algorithm: "SHA-256", has_file: !e.is_reference_only && (!!e._bytes || e.sha256 != null) });
+  const groupOf = (e) => store().evidence.filter((x) => x.document_group_id === e.document_group_id && x.record_status === "ACTIVE");
+  const evDict = (e) => ({ ...Object.fromEntries(EVIDENCE_FIELDS.map((k) => [k, e[k] ?? null])), version_count: groupOf(e).length, hash_algorithm: "SHA-256", has_file: !e.is_reference_only && (!!e._bytes || e.sha256 != null) });
   const evVisible = (ctx, e) => { const p = proj(state(), e.project_id); return e.record_status === "ACTIVE" && !!p && p.record_status === "ACTIVE" && visible(ctx, p) && (can(ctx.role, "investigation.view") || !e.investigation_id); };
   const getEv = (ctx, id) => { const e = store().evidence.find((x) => x.id === id); if (!e || !evVisible(ctx, e)) throw notFound("Evidence"); return e; };
   const invDict = (i) => {
@@ -48,7 +50,7 @@ export function investigationRoutes(h) {
   };
   const allowed = (i) => (TRANSITIONS[i.investigation_status] || []).slice().sort().concat(i.investigation_status !== "CLOSED" ? ["CLOSED"] : []);
   const noteOut = (n) => ({ ...n, author: userRef(userById(n.author_user_id)) });
-  const evForInv = (ctx, i) => store().evidence.filter((e) => evVisible(ctx, e) && (e.investigation_id === i.id || (e.project_id === i.project_id && !e.investigation_id)))
+  const evForInv = (ctx, i) => store().evidence.filter((e) => e.is_current && evVisible(ctx, e) && (e.investigation_id === i.id || (e.project_id === i.project_id && !e.investigation_id)))
     .sort((a, b) => a.uploaded_at.localeCompare(b.uploaded_at)).map(evDict);
   const detail = (ctx, i) => ({
     ...invDict(i), ai_brief_draft: i.ai_brief_draft, notes: i._notes.map(noteOut), status_history: i._history.map((x) => ({ ...x })),
@@ -75,7 +77,7 @@ export function investigationRoutes(h) {
   // ---- AI brief (deterministic, grounded in the supplied mock records, clearly synthetic) -------------------------
   function brief(st, i, user, generatedAt) {
     const p = proj(st, i.project_id), a = latestAssessment(i.project_id);
-    const evs = st.inv.evidence.filter((e) => e.record_status === "ACTIVE" && (e.investigation_id === i.id || (e.project_id === i.project_id && !e.investigation_id)));
+    const evs = st.inv.evidence.filter((e) => e.record_status === "ACTIVE" && e.is_current && (e.investigation_id === i.id || (e.project_id === i.project_id && !e.investigation_id)));
     const dets = a ? a.detectors : [];
     const gaps = [
       ...(a ? (a.data_completeness?.missing || []).map((m) => `Missing information: ${m.replace(/_/g, " ")} is not recorded for this project.`) : ["Missing information: no risk assessment is available for this project."]),
@@ -180,6 +182,43 @@ export function investigationRoutes(h) {
       is_reference_only: false, last_verified_at: null, last_verify_status: null, is_synthetic: true, record_status: "ACTIVE", _bytes: data };
     st.evidence.push(e);
     audit(ctx, "EVIDENCE_UPLOADED", "evidence", e.id, { project_id: p.id, investigation_id: e.investigation_id, sha256: digest, file_size: data.length, mime_type: e.mime_type, original_filename: e.original_filename, storage_backend: "LOCAL" }, p.district_id);
+    return ok(evDict(e), 201);
+  }
+
+  async function uploadVersion(ctx, id) {
+    need(ctx, "evidence.upload");
+    const target = getEv(ctx, id);                       // 404 when not visible (IA on case evidence, out of scope)
+    const st = store();
+    const cur = st.evidence.find((x) => x.document_group_id === target.document_group_id && x.is_current && x.record_status === "ACTIVE") || target;
+    const fd = ctx.rawData;
+    if (!(fd instanceof FormData)) throw invalid("Request validation failed.", [{ loc: ["body", "file"], message: "Field required." }]);
+    const note = fd.get("change_note");
+    forced({ change_note: typeof note === "string" ? note : "" });
+    const inv = cur.investigation_id ? st.invs.find((i) => i.id === cur.investigation_id) : null;
+    if (inv && inv.investigation_status === "CLOSED") throw conflict("This investigation is closed; evidence cannot be changed.");
+    const file = fd.get("file");
+    if (!file || typeof file === "string") throw invalid("Request validation failed.", [{ loc: ["body", "file"], message: "Field required." }]);
+    const changeNote = typeof note === "string" ? note.trim() : "";
+    if (changeNote.length > 500) throw invalid("Request validation failed.", [{ loc: ["body", "change_note"], message: "String should have at most 500 characters." }]);
+    const data = new Uint8Array(await file.arrayBuffer());
+    if (data.length > MAX_UPLOAD) throw new ApiErr(413, "FILE_TOO_LARGE", "The file exceeds the 10 MB limit.");
+    const ext = extOf(file.name);
+    if (!EXT_MIME[ext]) throw new ApiErr(422, "UNSUPPORTED_FILE_TYPE", "Allowed types: PDF, PNG, JPG/JPEG, XLSX, CSV, TXT.");
+    if (!data.length) throw invalid("The uploaded file is empty.");
+    const mime = String(file.type || "").split(";")[0].trim().toLowerCase();
+    if (mime && mime !== "application/octet-stream" && !ACCEPTED[ext].includes(mime)) throw new ApiErr(422, "UNSUPPORTED_FILE_TYPE", `Declared content type ${mime} does not match ${ext}.`);
+    if (MAGIC[ext] && !MAGIC[ext].some((mg) => mg.every((b, k) => data[k] === b))) throw new ApiErr(422, "UNSUPPORTED_FILE_TYPE", `File content does not match the ${ext} format.`);
+    if ([".csv", ".txt"].includes(ext) && data.slice(0, 4096).includes(0)) throw new ApiErr(422, "UNSUPPORTED_FILE_TYPE", "Text files must not contain binary content.");
+    const digest = sha256Hex(data);
+    if (cur.sha256 && !cur.is_reference_only && cur.sha256 === digest) throw conflict("The uploaded file is identical to the current version.");
+    const maxV = Math.max(...st.evidence.filter((x) => x.document_group_id === cur.document_group_id).map((x) => x.version));
+    const e = { id: nid("evd"), project_id: cur.project_id, investigation_id: cur.investigation_id, document_type: cur.document_type, original_filename: String(file.name).split(/[\\/]/).pop().slice(0, 500), mime_type: EXT_MIME[ext],
+      file_size: data.length, sha256: digest, storage_backend: "LOCAL", uploaded_by: ctx.me.id, uploaded_at: NOW(), version: maxV + 1, source_description: cur.source_description, document_date: cur.document_date,
+      is_reference_only: false, last_verified_at: null, last_verify_status: null, is_synthetic: true, record_status: "ACTIVE", _bytes: data,
+      document_group_id: cur.document_group_id, is_current: true, supersedes_id: cur.id, change_note: changeNote || null };
+    cur.is_current = false;
+    st.evidence.push(e);
+    audit(ctx, "EVIDENCE_VERSION_UPLOADED", "evidence", e.id, { group_id: e.document_group_id, from_version: cur.version, to_version: e.version, sha256_prev: cur.sha256 ?? null, sha256_new: digest, change_note: e.change_note }, proj(state(), e.project_id).district_id);
     return ok(evDict(e), 201);
   }
 
@@ -297,11 +336,24 @@ export function investigationRoutes(h) {
     ["GET", /^\/evidence$/, (c) => {
       need(c, "evidence.view");
       const q = c.params;
-      const items = store().evidence.filter((e) => evVisible(c, e) && (!q.project_id || e.project_id === q.project_id) && (!q.investigation_id || e.investigation_id === q.investigation_id))
+      const history = q.include_history === true || String(q.include_history).toLowerCase() === "true";
+      const items = store().evidence.filter((e) => evVisible(c, e) && (history || e.is_current) && (!q.project_id || e.project_id === q.project_id) && (!q.investigation_id || e.investigation_id === q.investigation_id))
         .sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at));
       return paged(items.map(evDict), q);
     }],
     ["POST", /^\/evidence$/, (c) => uploadEvidence(c)],
+    ["POST", /^\/evidence\/([^/]+)\/versions$/, (c, m) => uploadVersion(c, m[1])],
+    ["GET", /^\/evidence\/([^/]+)\/versions$/, (c, m) => {
+      need(c, "evidence.view");
+      const e = getEv(c, m[1]);
+      const rows = groupOf(e).sort((a, b) => b.version - a.version).map((v) => {
+        const u = userById(v.uploaded_by);
+        return { id: v.id, version: v.version, is_current: !!v.is_current, sha256: v.sha256 ?? null, file_size: v.file_size ?? null, mime_type: v.mime_type ?? null, original_filename: v.original_filename,
+          uploaded_by: u ? { id: u.id, display_name: u.display_name } : (v.uploaded_by ? { id: v.uploaded_by, display_name: null } : null), uploaded_at: v.uploaded_at, change_note: v.change_note ?? null,
+          last_verify_status: v.last_verify_status ?? null, last_verified_at: v.last_verified_at ?? null, is_reference_only: !!v.is_reference_only };
+      });
+      return ok(rows);
+    }],
     ["GET", /^\/evidence\/([^/]+)\/download$/, (c, m) => {
       need(c, "evidence.view");
       const e = getEv(c, m[1]);
@@ -355,6 +407,12 @@ export function investigationRoutes(h) {
       return ok(result);
     }],
   ];
+  // Project detail documents: overlay the CURRENT evidence version (id, file facts, version, version_count) on matching project-level documents.
+  routes.docOverlay = (p, docs) => docs.map((d) => {
+    const cur = store().evidence.find((e) => e.project_id === p.id && !e.investigation_id && e.is_current && e.record_status === "ACTIVE" && e.document_type === d.document_type);
+    return cur ? { ...d, id: cur.id, original_filename: cur.original_filename, sha256: cur.sha256 ?? null, is_reference_only: !!cur.is_reference_only, document_group_id: cur.document_group_id, is_current: true, version: cur.version, version_count: groupOf(cur).length }
+      : { ...d, document_group_id: d.id, is_current: true, version: d.version || 1, version_count: 1 };
+  });
   routes.counts = (ctx) => {
     if (!can(ctx.role, "investigation.view")) return {};
     const out = Object.fromEntries(STATUSES.map((s) => [s, 0]));
